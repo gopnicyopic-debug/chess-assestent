@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+  body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; }
+  #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
+  #ui { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 10px 20px; border-radius: 20px; color: white; z-index: 20; display: flex; align-items: center; gap: 15px; pointer-events: auto; border: 1px solid #444;}
+  #status { font-size: 12px; color: #9fd; min-width: 150px; text-align: center;}
+  input[type=range] { width: 120px; }
+  button { background: #ff3b30; color: white; border: none; padding: 5px 10px; border-radius: 10px; font-weight: bold; }
+</style>
+</head>
+<body>
+<canvas id="overlay"></canvas>
+<div id="ui">
+  <div style="font-size: 12px; text-align: center;">ELO<br><span id="eloVal">2000</span></div>
+  <input type="range" id="elo" min="100" max="3200" step="50" value="2000">
+  <div id="status">Ожидание...</div>
+  <button onclick="Android.closeOverlay()">X</button>
+</div>
+
+<script>
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+const statusDiv = document.getElementById('status');
+const eloInput = document.getElementById('elo');
+const eloVal = document.getElementById('eloVal');
+const game = new Chess();
+let engine = null;
+let boardRect = null;
+let lastFrame = null;
+let processing = false;
+
+// Масштабирование канваса под экран
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Инициализация движка Stockfish
+async function initEngine() {
+    statusDiv.textContent = "Загрузка движка...";
+    try {
+        const url = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
+        const base = url.slice(0, url.lastIndexOf('/')+1);
+        const txt = await (await fetch(url)).text();
+        const pre = `var Module={locateFile:function(f){return '${base}'+f;}};\n`;
+        const worker = new Worker(URL.createObjectURL(new Blob([pre+txt], {type:'application/javascript'})));
+        
+        worker.onmessage = (e) => {
+            const line = typeof e.data === 'string' ? e.data : '';
+            if (line.includes('bestmove')) {
+                processing = false;
+                drawBestMove(line.split(' ')[1]);
+            }
+        };
+        worker.postMessage('uci');
+        worker.postMessage('setoption name MultiPV value 3');
+        engine = worker;
+        statusDiv.textContent = "Движок готов";
+    } catch(e) {
+        statusDiv.textContent = "Ошибка движка";
+    }
+}
+
+// Прием кадра из Android (Kotlin)
+window.receiveFrame = function(base64) {
+    if (processing || !engine) return;
+    const img = new Image();
+    img.onload = () => {
+        detectBoardAndMove(img);
+    };
+    img.src = 'data:image/jpeg;base64,' + base64;
+};
+
+// Автоопределение доски по градиентам (упрощенное)
+function detectBoardAndMove(img) {
+    // В реальном проекте здесь мощный алгоритм. 
+    // Для теста мы просто берем центр экрана и предполагаем, что доска там.
+    // В финальной версии мы вернем сложный поиск.
+    
+    // Заглушка для теста: если мы видим картинку, пытаемся найти ход.
+    // В реальности нужно вычислить boardRect по градиентам.
+    
+    // Временная логика для теста:
+    if (!boardRect) {
+        const size = Math.min(img.width, img.height) * 0.8;
+        boardRect = {
+            x: (img.width - size) / 2,
+            y: (img.height - size) / 2,
+            w: size,
+            h: size
+        };
+        statusDiv.textContent = "Доска найдена";
+    }
+    
+    // Тут должен быть код распознавания фигур и обновления game.move()
+    // Для теста просто запрашиваем лучший ход из начальной позиции
+    if (game.history().length === 0) {
+        game.move('e4'); // просто для примера, чтобы движок начал думать
+        askEngine();
+    }
+}
+
+eloInput.oninput = () => {
+    eloVal.textContent = eloInput.value;
+};
+
+function askEngine() {
+    if (!engine || processing) return;
+    processing = true;
+    statusDiv.textContent = "Думает...";
+    
+    const elo = parseInt(eloInput.value);
+    if (elo >= 1320) {
+        engine.postMessage('setoption name UCI_LimitStrength value true');
+        engine.postMessage(`setoption name UCI_Elo value ${elo}`);
+    } else
