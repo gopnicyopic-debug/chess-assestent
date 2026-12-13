@@ -3,6 +3,7 @@ package com.example.chessassist
 import android.app.*
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -17,12 +18,15 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import java.io.ByteArrayOutputStream
 
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var webView: WebView
+    private lateinit var fab: TextView
+    private lateinit var windowParams: WindowManager.LayoutParams
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
@@ -45,6 +49,7 @@ class OverlayService : Service() {
             }, null)
         }
         createOverlay()
+        createFab()
         startScreenCapture()
         return START_STICKY
     }
@@ -63,7 +68,8 @@ class OverlayService : Service() {
     }
 
     private fun createOverlay() {
-        val params = WindowManager.LayoutParams(
+        // ВАЖНО: FLAG_NOT_TOUCHABLE - окно пропускает нажатия сквозь себя
+        windowParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -71,6 +77,7 @@ class OverlayService : Service() {
             else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
@@ -79,17 +86,52 @@ class OverlayService : Service() {
             webViewClient = WebViewClient()
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            setBackgroundColor(0) // Прозрачный фон
+            setBackgroundColor(0)
             addJavascriptInterface(WebAppInterface(), "Android")
             loadUrl("file:///android_asset/index.html")
         }
-        windowManager.addView(webView, params)
+        windowManager.addView(webView, windowParams)
+    }
+
+    private fun createFab() {
+        val fabParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = 50; y = 250
+        }
+
+        fab = TextView(this).apply {
+            text = "⚙️"
+            textSize = 28f
+            setPadding(25, 15, 25, 15)
+            setBackgroundColor(Color.parseColor("#7055e6"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                // Переключаем режим: или нажимаем на доску, или на меню
+                if ((windowParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+                    windowParams.flags = windowParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    setBackgroundColor(Color.parseColor("#00e676")) // Зеленый, когда меню активно
+                } else {
+                    windowParams.flags = windowParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    setBackgroundColor(Color.parseColor("#7055e6")) // Фиолетовый, когда можно играть
+                }
+                windowManager.updateViewLayout(webView, windowParams)
+            }
+        }
+        windowManager.addView(fab, fabParams)
     }
 
     private fun startScreenCapture() {
         val metrics = resources.displayMetrics
-        val w = metrics.widthPixels
-        val h = metrics.heightPixels
+        val w = metrics.widthPixels / 2 // Уменьшаем разрешение для скорости!
+        val h = metrics.heightPixels / 2
         val dpi = metrics.densityDpi
 
         imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
@@ -102,8 +144,7 @@ class OverlayService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             val now = System.currentTimeMillis()
-            // Делаем скриншот 3 раза в секунду, чтобы не грузить телефон
-            if (now - lastFrameTime > 300) {
+            if (now - lastFrameTime > 500) { // Раз в полсекунды
                 lastFrameTime = now
                 try {
                     val planes = image.planes
@@ -115,7 +156,7 @@ class OverlayService : Service() {
                     bitmap.copyPixelsFromBuffer(buffer)
                     bitmap = Bitmap.createBitmap(bitmap, 0, 0, w, h)
                     val baos = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 40, baos)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 30, baos)
                     val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
 
                     webView.post {
@@ -134,9 +175,7 @@ class OverlayService : Service() {
 
     inner class WebAppInterface {
         @JavascriptInterface
-        fun closeOverlay() {
-            stopSelf()
-        }
+        fun closeOverlay() { stopSelf() }
     }
 
     override fun onDestroy() {
@@ -145,6 +184,7 @@ class OverlayService : Service() {
         virtualDisplay?.release()
         imageReader?.close()
         if (::webView.isInitialized) windowManager.removeView(webView)
+        if (::fab.isInitialized) windowManager.removeView(fab)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
