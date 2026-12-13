@@ -1,5 +1,6 @@
 package com.example.chessassist
 
+import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -8,9 +9,8 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
     private val REQUEST_OVERLAY = 1001
     private val REQUEST_CAPTURE = 1002
 
@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra("data", data)
             }
             startForegroundService(serviceIntent)
-            finish() // Закрываем это меню, чтобы оно не мешало
+            finish()
         }
     }
 }
