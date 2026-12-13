@@ -6,16 +6,62 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <style>
   body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; }
+  #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; p<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  body { margin: 0; padding: 0; background: transparent; font-family: sans-serif; overflow: hidden; }
   #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
-  #ui { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 10px 20px; border-radius: 20px; color: white; z-index: 20; display: flex; align-items: center; gap: 15px; pointer-events: auto; border: 1px solid #444;}
-  #status { font-size: 12px; color: #9fd; min-width: 150px; text-align: center;}
-  input[type=range] { width: 120px; }
-  button { background: #ff3b30; color: white; border: none; padding: 5px 10px; border-radius: 10px; font-weight: bold; }
+  #panel { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 400px; background: #2a1b54; border-radius: 20px; padding: 20px; color: white; pointer-events: auto; z-index: 20; display: flex; flex-direction: column; gap: 15px; border: 1px solid #4a3b82; }
+  .header { display: flex; justify-content: space-between; border-bottom: 1px solid #4a3b82; padding-bottom: 10px; }
+  .header h2 { margin: 0; font-size: 18px; }
+  .elo-control { display: flex; align-items: center; justify-content: space-between; }
+  input[type=range] { width: 150px; }
+  button { padding: 14px; background: #7055e6; color: white; border: none; border-radius: 10px; font-weight: bold; font-size: 16px; }
+  #status { font-size: 12px; color: #00e676; text-align: center; }
 </style>
 </head>
 <body>
-<canvas id="overlay"></canvas>
-<div id="ui">
+  <canvas id="overlay"></canvas>
+  <div id="panel">
+    <div class="header">
+      <h2>Ассистент</h2>
+      <span>Stockfish</span>
+    </div>
+    <div class="elo-control">
+      <span>ELO: <b id="elo-val">2000</b></span>
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000">
+    </div>
+    <button onclick="Android.closeOverlay()">Закрыть</button>
+    <div id="status">Ожидание кадра...</div>
+  </div>
+<script>
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+let frameCount = 0;
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+resize();
+document.getElementById('elo').oninput = function() { document.getElementById('elo-val').textContent = this.value; };
+
+window.receiveFrame = function(base64) {
+    frameCount++;
+    document.getElementById('status').textContent = 'Кадров: ' + frameCount;
+    let img = new Image();
+    img.onload = function() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#00e676';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        let startX = canvas.width / 2 - 50;
+        let startY = canvas.height / 2 + 150;
+        let endX = canvas.width / 2 + 50;
+        let endY = canvas.height / 2 - 150;
+        ctx.beginPath(); ctx.moveTo(startX, startY); ctx.lineTo(endX, endY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(endX, endY); ctx.lineTo(endX - 30, endY + 60); ctx.moveTo(endX, endY); : 10px 20px; border-radius: 20px; color: white; z-index: 20; display: flex; align-items: center; gap: 15px; pointer-events: auto; border: 1px solid #444;}
+  #status { font-size: 12px; 
   <div style="font-size: 12px; text-align: center;">ELO<br><span id="eloVal">2000</span></div>
   <input type="range" id="elo" min="100" max="3200" step="50" value="2000">
   <div id="status">Ожидание...</div>
