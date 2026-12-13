@@ -9,14 +9,13 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.2.0
-      - name: Generate Gradle Wrapper
-        run: gradle wrapper
-      - name: Build with Gradle
-        run: ./gradlew assembleDebug
+      - name: Установка Gradle
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip
+          unzip -q -d /opt/gradle gradle-8.2-bin.zip
+          echo "PATH=/opt/gradle/gradle-8.2/bin:$PATH" >> $GITHUB_ENV
+      - name: Сборка APK
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug
