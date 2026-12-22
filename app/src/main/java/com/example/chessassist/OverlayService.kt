@@ -68,13 +68,12 @@ class OverlayService : Service() {
         }
         return NotificationCompat.Builder(this, channelId)
             .setContentTitle("Chess Assist")
-            .setContentText("Ассистент активен")
+            .setContentText("Учебный режим активен")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
     }
 
     private fun createOverlay() {
-        // FLAG_NOT_TOUCHABLE: экран рисует стрелки, но НЕ блокирует нажатия на доску
         webParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -87,9 +86,7 @@ class OverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.START }
 
         webView = WebView(this).apply {
             webViewClient = WebViewClient()
@@ -178,7 +175,6 @@ class OverlayService : Service() {
                     val baos = ByteArrayOutputStream()
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 30, baos)
                     val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-
                     webView.post {
                         webView.evaluateJavascript("receiveFrame('$b64')", null)
                     }
@@ -198,8 +194,26 @@ class OverlayService : Service() {
         fun closeOverlay() { stopSelf() }
 
         @JavascriptInterface
-        fun closeMenu() {
-            if (menuOpen) toggleMenu()
+        fun closeMenu() { if (menuOpen) toggleMenu() }
+
+        // Контракт с платформой: FEN текущей позиции + контекст
+        @JavascriptInterface
+        fun postFen(fen: String, context: String) {
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.setFen && window.setFen('$fen', '$context')", null
+                )
+            }
+        }
+
+        // Тренер включает/выключает режим: true / false / null (снять override)
+        @JavascriptInterface
+        fun postTrainingOverride(value: String) {
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.setTrainingOverride && window.setTrainingOverride($value)", null
+                )
+            }
         }
     }
 
