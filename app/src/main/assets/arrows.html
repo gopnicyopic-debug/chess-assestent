@@ -27,7 +27,11 @@ try {
   flip = localStorage.getItem('flip') === '1';
 } catch (e) {}
 
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; draw(); }
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  draw();
+}
 window.addEventListener('resize', resize);
 resize();
 
@@ -49,7 +53,6 @@ function drawArrow(x1, y1, x2, y2, color, lineWidth) {
   const headLen = lineWidth * 3.2;
   const headWid = lineWidth * 2.2;
 
-  // Тень/обводка (белая) для видимости на любом фоне
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -75,7 +78,6 @@ function drawArrow(x1, y1, x2, y2, color, lineWidth) {
   ctx.closePath();
   ctx.fill();
 
-  // Основная стрелка
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = lineWidth;
@@ -145,7 +147,7 @@ function draw() {
   });
 }
 
-/* --- калибровка --- */
+/* калибровка */
 window.startCalibration = function () {
   calibrating = true;
   startPoint = null;
@@ -172,8 +174,10 @@ document.addEventListener('touchmove', function (e) {
   e.preventDefault();
   const p = pos(e);
   calibRect = {
-    x: Math.min(startPoint.x, p.x), y: Math.min(startPoint.y, p.y),
-    w: Math.abs(p.x - startPoint.x), h: Math.abs(p.y - startPoint.y)
+    x: Math.min(startPoint.x, p.x),
+    y: Math.min(startPoint.y, p.y),
+    w: Math.abs(p.x - startPoint.x),
+    h: Math.abs(p.y - startPoint.y)
   };
   draw();
 }, { passive: false });
@@ -195,7 +199,7 @@ document.addEventListener('touchend', function (e) {
   }
 }, { passive: false });
 
-/* --- вызовы из Kotlin --- */
+/* вызовы из Kotlin */
 window.setBoardRect = function (nx, ny, nw, nh, flipVal) {
   boardRect = { x: nx, y: ny, w: nw, h: nh };
   if (typeof flipVal === 'boolean') flip = flipVal;
