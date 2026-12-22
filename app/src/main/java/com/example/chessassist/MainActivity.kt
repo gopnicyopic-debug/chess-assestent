@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -23,9 +24,13 @@ class MainActivity : Activity() {
             setPadding(60, 60, 60, 60)
         }
         val info = TextView(this).apply {
-            text = "1. Разрешите показ поверх других окон.\n2. Нажмите «Запустить» и подтвердите захват экрана."
+            text = "1. Разрешите показ поверх других окон.\n2. Выберите режим и нажмите «Запустить»."
             textSize = 18f
             setPadding(0, 0, 0, 40)
+        }
+        val trainingSwitch = Switch(this).apply {
+            text = "Учебный режим (для локальных партий)"
+            isChecked = true
         }
         val btnOverlay = Button(this).apply {
             text = "1. Разрешить поверх окон"
@@ -45,6 +50,7 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(info)
+        layout.addView(trainingSwitch)
         layout.addView(btnOverlay)
         layout.addView(btnStart)
         setContentView(layout)
