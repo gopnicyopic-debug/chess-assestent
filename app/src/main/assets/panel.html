@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: sans-serif; }
   #card { width: 100%; height: 100%; box-sizing: border-box; background: #1a1a2e; border: 1px solid #4a00e0; border-radius: 20px; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
@@ -12,14 +13,13 @@
   #dragBar { display: flex; align-items: center; height: 44px; padding: 0 10px; background: #241b44; touch-action: none; flex-shrink: 0; }
   #titleArea { flex: 1; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 14px; color: #b9a8ff; touch-action: none; }
   .winbtn { width: 36px; height: 36px; margin-left: 6px; border: none; border-radius: 10px; background: #3a2a70; color: #fff; font-size: 16px; font-weight: bold; line-height: 1; }
-  #content { padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex: 1; }
+  #content { padding: 12px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; flex: 1; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
   input[type=range] { width: 100%; }
-  input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px; }
-  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 6px; font-size: 12px; }
-  button { padding: 10px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 13px; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 10px; }
+  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 6px; font-size: 11px; max-width: 190px; }
+  button { padding: 9px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 12px; }
   button.ghost { background: #2b2b45; }
-  button.small { padding: 8px; font-size: 12px; }
   #status { font-size: 11px; color: #00e676; text-align: center; min-height: 32px; line-height: 1.3; }
   #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
 </style>
@@ -42,13 +42,15 @@
       <span>Движок</span>
       <select id="engineSel">
         <option value="sf10" selected>Stockfish 10 (быстрый)</option>
-        <option value="sf16">Stockfish 16 NNUE (сильный)</option>
+        <option value="sf16">Stockfish 16 NNUE</option>
+        <option value="sf18">Stockfish 18 (CDN / 16)</option>
+        <option value="sf19">Stockfish 19 (CDN / 16)</option>
       </select>
     </div>
 
     <div class="row">
       <span>ELO: <b id="eloVal">2000</b></span>
-      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:150px">
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:145px">
     </div>
 
     <div class="row">
@@ -62,21 +64,22 @@
 
     <div class="row">
       <label><input type="checkbox" id="flip"> Играю чёрными</label>
+      <label><input type="checkbox" id="autoVision" checked> Авто-позиция</label>
     </div>
 
     <div class="row">
-      <button class="small" style="flex:1" onclick="Android.autoCalibrate()">Авто доска</button>
-      <button class="small" style="flex:1" onclick="Android.startCalibration()">Ручная</button>
+      <button style="flex:1" onclick="Android.autoCalibrate()">Авто доска</button>
+      <button style="flex:1" onclick="Android.startCalibration()">Ручная</button>
     </div>
 
     <input type="text" id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
 
     <div class="row">
-      <button style="flex:2" onclick="analyzeFen()">Анализ FEN</button>
+      <button style="flex:2" onclick="analyzeFen(true)">Анализ FEN</button>
       <button class="ghost" style="flex:1" onclick="Android.clearArrows()">Стрелки ✕</button>
     </div>
 
-    <div id="status">Нажми «Авто доска» или «Ручная», затем «Анализ FEN»</div>
+    <div id="status">Авто-распознавание включено. Сверни панель (—), чтобы видеть стрелки.</div>
   </div>
 </div>
 
@@ -87,7 +90,7 @@ let calibrated = false;
 window.onCalibrated = function () {
   calibrated = true;
   document.getElementById('status').textContent = 'Доска откалибрована. Считаю...';
-  setTimeout(analyzeFen, 500);
+  setTimeout(function(){ analyzeFen(true); }, 300);
 };
 
 function attachDrag(el, onTap) {
@@ -120,12 +123,16 @@ function attachDrag(el, onTap) {
     if (!moved && onTap) onTap();
   }, { passive: false });
 }
+
 attachDrag(document.getElementById('titleArea'));
 attachDrag(document.getElementById('mini'), function () { Android.expandPanel(); });
 
 const eloInput = document.getElementById('elo');
 const eloVal = document.getElementById('eloVal');
-eloInput.oninput = function () { eloVal.textContent = this.value; localStorage.setItem('elo', this.value); };
+eloInput.oninput = function () {
+  eloVal.textContent = this.value;
+  localStorage.setItem('elo', this.value);
+};
 eloInput.value = localStorage.getItem('elo') || 2000;
 eloVal.textContent = eloInput.value;
 
@@ -138,6 +145,14 @@ flipChk.checked = localStorage.getItem('flip') === '1';
 flipChk.onchange = function () {
   localStorage.setItem('flip', this.checked ? '1' : '0');
   Android.setFlip(this.checked);
+  lastAutoFen = '';
+  if (autoVisionChk.checked) Android.startVision();
+};
+
+const autoVisionChk = document.getElementById('autoVision');
+autoVisionChk.onchange = function () {
+  if (this.checked) Android.startVision();
+  else Android.stopVision();
 };
 
 const engineSel = document.getElementById('engineSel');
@@ -150,23 +165,34 @@ engineSel.onchange = function () {
 /* ================== Движки ================== */
 let engine = null;
 let engineReady = false;
-let pending = null;
+let hasUciElo = false;
+let currentReq = null;
+let queuedReq = null;
 
 const ENGINES = {
   sf10: {
-    urls: [
-      'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
-      'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'
-    ],
+    urls: ['https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
+           'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'],
     label: 'Stockfish 10',
-    timeout: 25000
+    timeout: 22000
   },
   sf16: {
-    urls: [
-      'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'
-    ],
+    urls: ['https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
     label: 'Stockfish 16 NNUE',
-    timeout: 60000
+    timeout: 50000
+  },
+  sf18: {
+    urls: ['https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js',
+           'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
+    label: 'Stockfish 18 (fallback 16)',
+    timeout: 50000
+  },
+  sf19: {
+    urls: ['https://cdn.jsdelivr.net/npm/stockfish@19.0.0/src/stockfish-nnue-19-single.js',
+           'https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js',
+           'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
+    label: 'Stockfish 19/18 (fallback 16)',
+    timeout: 50000
   }
 };
 
@@ -188,6 +214,8 @@ async function tryLoad(url, timeoutMs) {
   };
 
   engine = worker;
+  engineReady = false;
+  hasUciElo = false;
   worker.postMessage('uci');
 
   const retry = setInterval(function () {
@@ -206,6 +234,7 @@ async function tryLoad(url, timeoutMs) {
   if (!ok) throw new Error('timeout');
   worker.postMessage('setoption name MultiPV value 3');
   worker.postMessage('isready');
+  return url;
 }
 
 async function loadSelectedEngine() {
@@ -215,92 +244,120 @@ async function loadSelectedEngine() {
   if (engine) { try { engine.terminate(); } catch (_) {} }
   engine = null;
   engineReady = false;
+  currentReq = null;
+  queuedReq = null;
 
-  for (const url of cfg.urls) {
+  for (let i = 0; i < cfg.urls.length; i++) {
     try {
-      await tryLoad(url, cfg.timeout);
-      st.textContent = 'Движок готов (' + cfg.label + ')';
+      const loadedUrl = await tryLoad(cfg.urls[i], cfg.timeout);
+      const isFallback = i > 0;
+      st.textContent = 'Движок готов (' + (isFallback ? 'SF16 fallback' : cfg.label) + ')';
       st.style.color = '#00e676';
-      if (calibrated) setTimeout(analyzeFen, 300);
+      if (calibrated) setTimeout(function(){ analyzeFen(false); }, 300);
       return;
     } catch (e) {
-      console.log('load fail', url, e);
+      console.log('load fail', cfg.urls[i], e);
+      if (engine) { try { engine.terminate(); } catch (_) {} }
       engine = null;
       engineReady = false;
     }
   }
-  st.textContent = 'Движок не загрузился (' + cfg.label + ')';
+  st.textContent = 'Движок не загрузился';
   st.style.color = '#ff5252';
 }
 
 function onLine(line) {
+  if (line.indexOf('option name UCI_Elo') >= 0) { hasUciElo = true; }
   if (line.indexOf('uciok') >= 0 || line.indexOf('readyok') >= 0) {
     engineReady = true;
     return;
   }
-  if (!pending) return;
+  if (!currentReq) return;
 
   if (line.indexOf('info') === 0 && line.indexOf(' multipv ') >= 0) {
     const mMulti = line.match(/ multipv (\d+)/);
-    const mScore = line.match(/score (cp|mate) (-?\d+)/);
-    const mPv = line.match(/ pv (.+)$/);
-    if (mMulti && mScore && mPv) {
+    const mPv = line.match(/ pv (\S+)/);
+    if (mMulti && mPv) {
       const idx = parseInt(mMulti[1], 10);
-      const type = mScore[1];
-      let val = parseInt(mScore[2], 10);
-      const pv = mPv[1].trim().split(/\s+/);
-      pending.candidates[idx] = {
-        move: pv[0],
-        eval: type === 'cp' ? val / 100 : (val > 0 ? 99 : -99)
-      };
+      currentReq.cands[idx] = mPv[1];
     }
   }
 
   if (line.indexOf('bestmove') === 0) {
-    const cb = pending;
-    pending = null;
-    cb.resolve(cb.candidates);
+    finishReq(currentReq);
   }
 }
 
 function applyElo(elo) {
   elo = parseInt(elo, 10);
-  if (elo >= 1320) {
+  if (hasUciElo && elo >= 1320) {
     engine.postMessage('setoption name UCI_LimitStrength value true');
     engine.postMessage('setoption name UCI_Elo value ' + Math.min(elo, 3190));
     engine.postMessage('setoption name Skill Level value 20');
   } else {
-    engine.postMessage('setoption name UCI_LimitStrength value false');
+    if (hasUciElo) engine.postMessage('setoption name UCI_LimitStrength value false');
     const skill = Math.max(0, Math.min(20, Math.round((elo - 100) / 60)));
     engine.postMessage('setoption name Skill Level value ' + skill);
+  }
+}
+
+function startReq(req) {
+  currentReq = req;
+  req.cands = {};
+  applyElo(req.elo);
+  engine.postMessage('position fen ' + req.fen);
+
+  if (req.mode === 'sport') engine.postMessage('go movetime 200');
+  else if (req.mode === 'medium') engine.postMessage('go movetime 650');
+  else engine.postMessage('go movetime 1500');
+
+  req.timer = setTimeout(function () {
+    if (currentReq === req) {
+      try { engine.postMessage('stop'); } catch (_) {}
+      finishReq(req);
+    }
+  }, 4000);
+}
+
+function finishReq(req) {
+  if (!req) return;
+  clearTimeout(req.timer);
+  const cands = req.cands;
+  if (currentReq === req) currentReq = null;
+  req.resolve(cands);
+  if (queuedReq) {
+    const q = queuedReq;
+    queuedReq = null;
+    startReq(q);
   }
 }
 
 function analyzeFenWithEngine(fen, elo, mode) {
   return new Promise(function (res) {
     if (!engine || !engineReady) { res(null); return; }
-    pending = { resolve: res, candidates: {} };
-    applyElo(elo);
-    engine.postMessage('position fen ' + fen);
-    if (mode === 'sport') engine.postMessage('go movetime 300');
-    else if (mode === 'medium') engine.postMessage('go depth 14');
-    else engine.postMessage('go depth 18');
-
-    const timeout = mode === 'sport' ? 3000 : (mode === 'medium' ? 12000 : 30000);
-    setTimeout(function () {
-      if (pending) {
-        const cb = pending; pending = null;
-        cb.resolve(cb.candidates);
-      }
-    }, timeout);
+    const req = { fen: fen, elo: elo, mode: mode, resolve: res };
+    if (currentReq) {
+      queuedReq = req;
+      try { engine.postMessage('stop'); } catch (_) {}
+    } else {
+      startReq(req);
+    }
   });
 }
 
-async function analyzeFen() {
+let lastAnalyzedFen = '';
+let lastAnalyzeTs = 0;
+
+async function analyzeFen(force) {
   const st = document.getElementById('status');
   const fen = document.getElementById('fen').value.trim();
   if (!fen) { st.textContent = 'Введи FEN'; return; }
   if (!engineReady) { st.textContent = 'Движок ещё не готов, подожди...'; return; }
+
+  const now = Date.now();
+  if (!force && fen === lastAnalyzedFen && now - lastAnalyzeTs < 800) return;
+  lastAnalyzedFen = fen;
+  lastAnalyzeTs = now;
 
   st.textContent = 'Считаю...';
   const elo = parseInt(eloInput.value, 10);
@@ -308,120 +365,297 @@ async function analyzeFen() {
   const res = await analyzeFenWithEngine(fen, elo, mode);
   if (!res) { st.textContent = 'Движок не ответил'; return; }
 
-  const moves = [res[1], res[2], res[3]].filter(Boolean).map(function (c) { return c.move; });
+  const moves = [res[1], res[2], res[3]].filter(Boolean);
   if (!moves.length) { st.textContent = 'Нет ходов в ответе'; return; }
 
   st.textContent = '1: ' + moves[0] + (moves[1] ? ' | 2: ' + moves[1] : '') + (moves[2] ? ' | 3: ' + moves[2] : '');
   Android.sendArrows(JSON.stringify(moves), flipChk.checked);
 }
 
-/* ================== Автоопределение доски ================== */
-window.onAutoDetectFailed = function (msg) {
-  document.getElementById('status').textContent = 'Авто не сработало: ' + (msg || 'попробуй ручную калибровку');
-};
+/* ================== Автоопределение и распознавание ================== */
+let visionBusy = false;
+let lastAutoFen = '';
+let lastAutoTs = 0;
+let boardRect = null;
+try {
+  const s = localStorage.getItem('boardRect');
+  if (s) boardRect = JSON.parse(s);
+} catch (e) {}
 
-window.runAutoDetect = function (base64) {
-  const st = document.getElementById('status');
-  st.textContent = 'Автоопределение...';
-  const img = new Image();
-  img.onload = function () {
-    const res = detectBoard(img);
-    if (!res) {
-      st.textContent = 'Доска не найдена. Попробуй ручную калибровку';
-      return;
-    }
-    flipChk.checked = res.flip;
-    localStorage.setItem('flip', res.flip ? '1' : '0');
-    Android.applyBoardRect(res.x, res.y, res.w, res.h, res.flip);
-    st.textContent = 'Доска найдена (за ' + (res.flip ? 'чёрных' : 'белых') + '). Считаю...';
-    setTimeout(analyzeFen, 500);
-  };
-  img.onerror = function () { st.textContent = 'Ошибка декодирования кадра'; };
-  img.src = 'data:image/jpeg;base64,' + base64;
-};
+function prepImage(img) {
+  const W = 440;
+  const H = Math.round(W * img.height / img.width);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const cx = c.getContext('2d');
+  cx.drawImage(img, 0, 0, W, H);
+  return { W: W, H: H, data: cx.getImageData(0, 0, W, H).data };
+}
 
-function detectBoard(img) {
-  const cw = 200;
-  const ch = Math.round(cw * img.height / img.width);
+function detectBoardAuto(P) {
+  const cw = 280;
+  const ch = Math.round(cw * P.H / P.W);
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const cx = c.getContext('2d');
-  cx.drawImage(img, 0, 0, cw, ch);
-  const data = cx.getImageData(0, 0, cw, ch).data;
-
-  const L = (x, y) => {
-    if (x < 0 || x >= cw || y < 0 || y >= ch) return 0;
+  // перерисовываем из P через temp
+  const tmp = document.createElement('canvas');
+  tmp.width = P.W; tmp.height = P.H;
+  const tctx = tmp.getContext('2d');
+  tctx.putImageData(new ImageData(new Uint8ClampedArray(P.data), P.W, P.H), 0, 0);
+  cx.drawImage(tmp, 0, 0, cw, ch);
+  const d = cx.getImageData(0, 0, cw, ch).data;
+  const lum = function (x, y) {
     const i = (y * cw + x) * 4;
-    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   };
-
   const minSide = Math.min(cw, ch);
   let best = null, bestScore = 0;
 
-  for (let sz = 0.50; sz <= 0.98; sz += 0.04) {
+  for (let sz = 0.45; sz <= 0.95; sz += 0.05) {
     const size = Math.round(minSide * sz);
-    if (size < 40) continue;
+    if (size < 60) continue;
     const cs = size / 8;
-    const stepX = Math.max(3, Math.round(cs / 3));
-    const stepY = stepX;
-
-    for (let y0 = 0; y0 <= ch - size; y0 += stepY) {
-      for (let x0 = 0; x0 <= cw - size; x0 += stepX) {
-        const lum = new Array(64);
+    const step = Math.max(4, Math.round(cs / 3));
+    for (let y0 = 0; y0 <= ch - size; y0 += step) {
+      for (let x0 = 0; x0 <= cw - size; x0 += step) {
+        const vals = [];
         for (let r = 0; r < 8; r++) {
           for (let cc = 0; cc < 8; cc++) {
             const px = Math.round(x0 + (cc + 0.5) * cs);
             const py = Math.round(y0 + (r + 0.5) * cs);
-            lum[r * 8 + cc] = L(px, py);
+            vals.push(lum(px, py));
           }
         }
-        let adj = 0, total = 0;
+        let adj = 0, tot = 0;
         for (let r = 0; r < 8; r++) {
           for (let cc = 0; cc < 8; cc++) {
             const i = r * 8 + cc;
-            if (cc < 7) { total++; if (Math.abs(lum[i] - lum[i + 1]) > 12) adj++; }
-            if (r < 7) { total++; if (Math.abs(lum[i] - lum[i + 8]) > 12) adj++; }
+            if (cc < 7) { tot++; if (Math.abs(vals[i] - vals[i + 1]) > 10) adj++; }
+            if (r < 7) { tot++; if (Math.abs(vals[i] - vals[i + 8]) > 10) adj++; }
           }
         }
-        const sorted = lum.slice().sort((a, b) => a - b);
+        const sorted = vals.slice().sort(function (a, b) { return a - b; });
         const contrast = (sorted[63] - sorted[0]) / 255;
-        const score = (adj / total) * contrast;
-
+        const score = (adj / tot) * (0.5 + 0.5 * contrast);
         if (score > bestScore) {
           bestScore = score;
-          best = { x: x0, y: y0, size: size, lum: lum };
+          best = { x: x0, y: y0, size: size };
         }
       }
     }
   }
-
-  if (!best || bestScore < 0.35) return null;
-
-  const cs = best.size / 8;
-  const cellX = best.x;
-  const cellY = best.y + 7 * cs;
-  const samples = [
-    L(Math.round(cellX + 3), Math.round(cellY + 3)),
-    L(Math.round(cellX + cs - 4), Math.round(cellY + 3)),
-    L(Math.round(cellX + 3), Math.round(cellY + cs - 4)),
-    L(Math.round(cellX + cs - 4), Math.round(cellY + cs - 4))
-  ].sort((a, b) => a - b);
-  const blBase = samples[2];
-
-  const sortedLum = best.lum.slice().sort((a, b) => a - b);
-  const avg = sortedLum[32];
-  const flip = blBase > avg;
-
+  if (!best || bestScore < 0.25) return null;
   return {
     x: best.x / cw,
     y: best.y / ch,
     w: best.size / cw,
-    h: best.size / cw,
-    flip: flip
+    h: best.size / ch
   };
 }
 
+function analyzeCell(P, rect, sr, sc) {
+  const W = P.W, H = P.H, data = P.data;
+  const bx = rect.x * W, by = rect.y * H;
+  const bw = rect.w * W, bh = rect.h * H;
+  const csx = bw / 8, csy = bh / 8;
+  const x0 = bx + sc * csx, y0 = by + sr * csy;
+
+  const lumAt = function (x, y) {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 0 || y < 0 || x >= W || y >= H) return 0;
+    const i = (y * W + x) * 4;
+    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  };
+
+  const c1 = lumAt(x0 + csx * 0.12, y0 + csy * 0.12);
+  const c2 = lumAt(x0 + csx * 0.88, y0 + csy * 0.12);
+  const c3 = lumAt(x0 + csx * 0.12, y0 + csy * 0.88);
+  const c4 = lumAt(x0 + csx * 0.88, y0 + csy * 0.88);
+  const bg = (c1 + c2 + c3 + c4) / 4;
+
+  const N = 16;
+  const mask = new Uint8Array(N * N);
+  let maskCount = 0, brightCount = 0;
+  const mx0 = x0 + csx * 0.16, my0 = y0 + csy * 0.16;
+  const mw = csx * 0.68, mh = csy * 0.68;
+
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const px = mx0 + (i + 0.5) * mw / N;
+      const py = my0 + (j + 0.5) * mh / N;
+      const l = lumAt(px, py);
+      if (Math.abs(l - bg) > 26) {
+        mask[j * N + i] = 1;
+        maskCount++;
+        if (l > 170) brightCount++;
+      }
+    }
+  }
+
+  if (maskCount < N * N * 0.08) return { empty: true };
+
+  const color = (brightCount / maskCount > 0.22) ? 'w' : 'b';
+
+  let minX = N, maxX = -1, minY = N, maxY = -1;
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      if (!mask[j * N + i]) continue;
+      if (i < minX) minX = i;
+      if (i > maxX) maxX = i;
+      if (j < minY) minY = j;
+      if (j > maxY) maxY = j;
+    }
+  }
+
+  const bwN = maxX - minX + 1;
+  const bhN = maxY - minY + 1;
+  const wNorm = bwN / N;
+  const hNorm = bhN / N;
+  const area = maskCount / (N * N);
+
+  let symDiff = 0, symTot = 0;
+  for (let j = minY; j <= maxY; j++) {
+    for (let i = minX; i <= maxX; i++) {
+      const mir = (minX + maxX) - i;
+      if (mask[j * N + i] || mask[j * N + mir]) symTot++;
+      if (mask[j * N + i] !== mask[j * N + mir]) symDiff++;
+    }
+  }
+  const sym = symTot ? 1 - symDiff / symTot : 1;
+
+  const topRows = Math.max(1, Math.round(bhN * 0.22));
+  let peaks = 0, inRun = false, topCount = 0;
+  for (let i = minX; i <= maxX; i++) {
+    let has = false;
+    for (let j = minY; j < minY + topRows; j++) {
+      if (mask[j * N + i]) has = true;
+    }
+    if (has) {
+      topCount++;
+      if (!inRun) { peaks++; inRun = true; }
+    } else {
+      inRun = false;
+    }
+  }
+  const topW = topCount / Math.max(1, bwN);
+
+  const botRows = Math.max(1, Math.round(bhN * 0.22));
+  let botCount = 0;
+  for (let i = minX; i <= maxX; i++) {
+    let has = false;
+    for (let j = maxY - botRows + 1; j <= maxY; j++) {
+      if (mask[j * N + i]) has = true;
+    }
+    if (has) botCount++;
+  }
+  const botW = botCount / Math.max(1, bwN);
+
+  let type;
+  if (area < 0.12 && hNorm < 0.55) type = 'p';
+  else if (sym < 0.62) type = 'n';
+  else if (wNorm > 0.72 && hNorm < 0.82 && topW > 0.7 && botW > 0.7 && peaks <= 2) type = 'r';
+  else if (hNorm > 0.78) {
+    if (peaks === 1 && topW < 0.4) type = 'k';
+    else if (peaks >= 3) type = 'q';
+    else type = 'b';
+  } else if (area < 0.22 && wNorm < 0.55) type = 'p';
+  else if (wNorm > 0.65) type = 'r';
+  else type = 'b';
+
+  return { empty: false, color: color, type: type, area: area, hNorm: hNorm, wNorm: wNorm, sym: sym, peaks: peaks };
+}
+
+function detectPlayerColor(P, rect) {
+  let whiteBottom = 0, blackBottom = 0;
+  for (let sr = 4; sr < 8; sr++) {
+    for (let sc = 0; sc < 8; sc++) {
+      const cell = analyzeCell(P, rect, sr, sc);
+      if (cell.empty) continue;
+      if (cell.color === 'w') whiteBottom++; else blackBottom++;
+    }
+  }
+  if (blackBottom > whiteBottom) return true;
+  if (whiteBottom > blackBottom) return false;
+  return false;
+}
+
+function recognizeFen(P, rect, flip) {
+  const rows = [];
+  for (let r = 7; r >= 0; r--) {
+    let row = '', empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const sr = flip ? r : 7 - r;
+      const sc = flip ? 7 - f : f;
+      const cell = analyzeCell(P, rect, sr, sc);
+      if (cell.empty) {
+        empty++;
+      } else {
+        if (empty) { row += empty; empty = 0; }
+        const ch = cell.color === 'w' ? cell.type.toUpperCase() : cell.type;
+        row += ch;
+      }
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+
+  const board = rows.join('/');
+  const count = function (ch) {
+    let n = 0;
+    for (let i = 0; i < board.length; i++) if (board[i] === ch) n++;
+    return n;
+  };
+  if (count('K') !== 1 || count('k') !== 1) return null;
+
+  const turn = flip ? 'b' : 'w';
+  const fen = board + ' ' + turn + ' - - 0 1';
+  try { new Chess(fen); return fen; } catch (e) { return null; }
+}
+
+window.onAutoFrame = function (b64, force) {
+  if (visionBusy) return;
+  visionBusy = true;
+  const img = new Image();
+  img.onload = function () {
+    try {
+      const P = prepImage(img);
+      if (force || !boardRect) {
+        const det = detectBoardAuto(P);
+        if (det) {
+          boardRect = det;
+          const fl = detectPlayerColor(P, det);
+          flipChk.checked = fl;
+          localStorage.setItem('flip', fl ? '1' : '0');
+          Android.applyBoardRect(det.x, det.y, det.w, det.h, fl);
+          document.getElementById('status').textContent = 'Доска найдена: ' + (fl ? 'чёрные' : 'белые') + '. Слежу за позицией...';
+        }
+      }
+      if (boardRect) {
+        const fen = recognizeFen(P, boardRect, flipChk.checked);
+        if (fen) {
+          const now = Date.now();
+          if (fen !== lastAutoFen && now - lastAutoTs > 900) {
+            lastAutoFen = fen;
+            lastAutoTs = now;
+            document.getElementById('fen').value = fen;
+            document.getElementById('status').textContent = 'Позиция обновлена, считаю...';
+            analyzeFen(true);
+          }
+        }
+      }
+    } catch (e) {
+      console.log(e);
+    }
+    visionBusy = false;
+  };
+  img.onerror = function () { visionBusy = false; };
+  img.src = 'data:image/jpeg;base64,' + b64;
+};
+
+/* старт */
 loadSelectedEngine();
+if (autoVisionChk.checked) Android.startVision();
 </script>
 </body>
 </html>
