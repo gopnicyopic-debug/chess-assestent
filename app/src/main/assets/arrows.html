@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="overlay"></canvas>
+<script>
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+
+let boardRect = null;
+let arrows = [];
+let flip = false;
+let calibrating = false;
+let startPoint = null;
+let calibRect = null;
+
+try {
+  const saved = localStorage.getItem('boardRect');
+  if (saved) boardRect = JSON.parse(saved);
+} catch (e) {}
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  draw();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function drawBanner(text) {
+  const w = canvas.width;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(0, 40, w, 56);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, 68);
+  ctx.restore();
+}
+
+function drawArrow(x1, y1, x2, y2, color, lineWidth) {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const hl = lineWidth * 3.2;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 + hl * Math.cos(ang - 0.55), y2 + hl * Math.sin(ang - 0.55));
+  ctx.lineTo(x2 + hl * Math.cos(ang + 0.55), y2 + hl * Math.sin(ang + 0.55));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function sqCenter(sq, bx, by, bw, bh) {
+  const file = sq.charCodeAt(0) - 97;
+  const rank = parseInt(sq[1], 10) - 1;
+  const col = flip ? 7 - file : file;
+  const row = flip ? rank : 7 - rank;
+  return [
+    bx + (col + 0.5) * bw / 8,
+    by + (row + 0.5) * bh / 8
+  ];
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (calibrating) {
+    drawBanner(calibRect ? 'Отпусти палец, чтобы сохранить доску' : 'Обведи доску пальцем (прямоугольник 8×8)');
+    if (calibRect) {
+      ctx.save();
+      ctx.strokeStyle = '#ffd60a';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.strokeRect(calibRect.x, calibRect.y, calibRect.w, calibRect.h);
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (!boardRect || !arrows || arrows.length === 0) return;
+
+  const bx = boardRect.x * canvas.width;
+  const by = boardRect.y * canvas.height;
+  const bw = boardRect.w * canvas.width;
+  const bh = boardRect.h * canvas.height;
+
+  const colors = ['#4caf50', '#ffd60a', '#ff3b30'];
+  const lw = Math.max(8, bw / 45);
+
+  arrows.slice(0, 3).forEach(function (mv, i) {
+    if (!mv || mv.length < 4) return;
+    const from = mv.slice(0, 2);
+    const to = mv.slice(2, 4);
+    const p1 = sqCenter(from, bx, by, bw, bh);
+    const p2 = sqCenter(to, bx, by, bw, bh);
+    drawArrow(p1[0], p1[1], p2[0], p2[1], colors[i], lw);
+  });
+}
+
+/* --- калибровка --- */
+window.startCalibration = function () {
+  calibrating = true;
+  startPoint = null;
+  calibRect = null;
+  canvas.style.pointerEvents = 'auto';
+  draw();
+};
+
+function pos(e) {
+  const t = e.touches && e.touches[0] ? e.touches[0] : e;
+  return { x: t.clientX, y: t.clientY };
+}
+
+document.addEventListener('touchstart', function (e) {
+  if (!calibrating) return;
+  e.preventDefault();
+  startPoint = pos(e);
+  calibRect = null;
+  draw();
+}, { passive: false });
+
+document.addEventListener('touchmove', function (e) {
+  if (!calibrating || !startPoint) return;
+  e.preventDefault();
+  const p = pos(e);
+  calibRect = {
+    x: Math.min(startPoint.x, p.x),
+    y: Math.min(startPoint.y, p.y),
+    w: Math.abs(p.x - startPoint.x),
+    h: Math.abs(p.y - startPoint.y)
+  };
+  draw();
+}, { passive: false });
+
+document.addEventListener('touchend', function (e) {
+  if (!calibrating || !calibRect) return;
+  e.preventDefault();
+
+  if (calibRect.w > 120 && calibRect.h > 120) {
+    calibrating = false;
+    canvas.style.pointerEvents = 'none';
+    Android.finishCalibration(
+      Math.round(calibRect.x),
+      Math.round(calibRect.y),
+      Math.round(calibRect.w),
+      Math.round(calibRect.h),
+      window.innerWidth,
+      window.innerHeight
+    );
+  } else {
+    calibRect = null;
+    draw();
+  }
+}, { passive: false });
+
+/* --- вызовы из Kotlin --- */
+window.setBoardRect = function (nx, ny, nw, nh) {
+  boardRect = { x: nx, y: ny, w: nw, h: nh };
+  try { localStorage.setItem('boardRect', JSON.stringify(boardRect)); } catch (e) {}
+  draw();
+};
+
+window.setArrows = function (jsonStr, flipVal) {
+  try { arrows = JSON.parse(jsonStr); } catch (e) { arrows = []; }
+  flip = !!flipVal;
+  draw();
+};
+
+window.clearArrows = function () {
+  arrows = [];
+  draw();
+};
+</script>
+</body>
+</html>
