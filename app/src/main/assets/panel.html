@@ -17,9 +17,10 @@
   input[type=range] { width: 100%; }
   input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px; }
   select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 6px; font-size: 12px; }
-  button { padding: 11px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 14px; }
+  button { padding: 10px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 13px; }
   button.ghost { background: #2b2b45; }
-  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 30px; line-height: 1.3; }
+  button.small { padding: 8px; font-size: 12px; }
+  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 32px; line-height: 1.3; }
   #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
 </style>
 </head>
@@ -38,8 +39,16 @@
     <div id="engineStatus">Движок: загрузка...</div>
 
     <div class="row">
+      <span>Движок</span>
+      <select id="engineSel">
+        <option value="sf10" selected>Stockfish 10 (быстрый)</option>
+        <option value="sf16">Stockfish 16 NNUE (сильный)</option>
+      </select>
+    </div>
+
+    <div class="row">
       <span>ELO: <b id="eloVal">2000</b></span>
-      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:160px">
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:150px">
     </div>
 
     <div class="row">
@@ -55,7 +64,10 @@
       <label><input type="checkbox" id="flip"> Играю чёрными</label>
     </div>
 
-    <button onclick="Android.startCalibration()">Калибровать доску</button>
+    <div class="row">
+      <button class="small" style="flex:1" onclick="Android.autoCalibrate()">Авто доска</button>
+      <button class="small" style="flex:1" onclick="Android.startCalibration()">Ручная</button>
+    </div>
 
     <input type="text" id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
 
@@ -64,13 +76,16 @@
       <button class="ghost" style="flex:1" onclick="Android.clearArrows()">Стрелки ✕</button>
     </div>
 
-    <div id="status">Откалибруй доску, затем нажми «Анализ FEN»</div>
+    <div id="status">Нажми «Авто доска» или «Ручная», затем «Анализ FEN»</div>
   </div>
 </div>
 
 <script>
 window.setMinimized = function (val) { document.body.classList.toggle('minimized', !!val); };
+
+let calibrated = false;
 window.onCalibrated = function () {
+  calibrated = true;
   document.getElementById('status').textContent = 'Доска откалибрована. Считаю...';
   setTimeout(analyzeFen, 500);
 };
@@ -105,7 +120,6 @@ function attachDrag(el, onTap) {
     if (!moved && onTap) onTap();
   }, { passive: false });
 }
-
 attachDrag(document.getElementById('titleArea'));
 attachDrag(document.getElementById('mini'), function () { Android.expandPanel(); });
 
@@ -119,16 +133,44 @@ const modeSel = document.getElementById('mode');
 modeSel.value = localStorage.getItem('mode') || 'medium';
 modeSel.onchange = function () { localStorage.setItem('mode', this.value); };
 
+const flipChk = document.getElementById('flip');
+flipChk.checked = localStorage.getItem('flip') === '1';
+flipChk.onchange = function () {
+  localStorage.setItem('flip', this.checked ? '1' : '0');
+  Android.setFlip(this.checked);
+};
+
+const engineSel = document.getElementById('engineSel');
+engineSel.value = localStorage.getItem('engineSel') || 'sf10';
+engineSel.onchange = function () {
+  localStorage.setItem('engineSel', this.value);
+  loadSelectedEngine();
+};
+
+/* ================== Движки ================== */
 let engine = null;
 let engineReady = false;
 let pending = null;
 
-const ENGINE_URLS = [
-  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
-  'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'
-];
+const ENGINES = {
+  sf10: {
+    urls: [
+      'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
+      'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'
+    ],
+    label: 'Stockfish 10',
+    timeout: 25000
+  },
+  sf16: {
+    urls: [
+      'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'
+    ],
+    label: 'Stockfish 16 NNUE',
+    timeout: 60000
+  }
+};
 
-async function tryLoad(url) {
+async function tryLoad(url, timeoutMs) {
   const st = document.getElementById('engineStatus');
   st.textContent = 'Движок: скачивание...';
   const resp = await fetch(url);
@@ -144,9 +186,6 @@ async function tryLoad(url) {
     const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
     d.split('\n').forEach(onLine);
   };
-  worker.onerror = function (e) {
-    st.textContent = 'Ошибка worker: ' + (e.message || '');
-  };
 
   engine = worker;
   worker.postMessage('uci');
@@ -161,7 +200,7 @@ async function tryLoad(url) {
     const t = setInterval(function () {
       if (engineReady) { clearInterval(t); res(true); }
     }, 50);
-    setTimeout(function () { clearInterval(t); res(false); }, 25000);
+    setTimeout(function () { clearInterval(t); res(false); }, timeoutMs);
   });
 
   if (!ok) throw new Error('timeout');
@@ -169,21 +208,28 @@ async function tryLoad(url) {
   worker.postMessage('isready');
 }
 
-async function initEngine() {
+async function loadSelectedEngine() {
   const st = document.getElementById('engineStatus');
-  for (let i = 0; i < ENGINE_URLS.length; i++) {
+  const key = engineSel.value;
+  const cfg = ENGINES[key];
+  if (engine) { try { engine.terminate(); } catch (_) {} }
+  engine = null;
+  engineReady = false;
+
+  for (const url of cfg.urls) {
     try {
-      await tryLoad(ENGINE_URLS[i]);
-      st.textContent = 'Движок готов (Stockfish 10)';
+      await tryLoad(url, cfg.timeout);
+      st.textContent = 'Движок готов (' + cfg.label + ')';
       st.style.color = '#00e676';
+      if (calibrated) setTimeout(analyzeFen, 300);
       return;
     } catch (e) {
-      console.log('load fail', ENGINE_URLS[i], e);
+      console.log('load fail', url, e);
       engine = null;
       engineReady = false;
     }
   }
-  st.textContent = 'Движок не загрузился';
+  st.textContent = 'Движок не загрузился (' + cfg.label + ')';
   st.style.color = '#ff5252';
 }
 
@@ -240,7 +286,7 @@ function analyzeFenWithEngine(fen, elo, mode) {
     else if (mode === 'medium') engine.postMessage('go depth 14');
     else engine.postMessage('go depth 18');
 
-    const timeout = mode === 'sport' ? 3000 : (mode === 'medium' ? 10000 : 25000);
+    const timeout = mode === 'sport' ? 3000 : (mode === 'medium' ? 12000 : 30000);
     setTimeout(function () {
       if (pending) {
         const cb = pending; pending = null;
@@ -266,10 +312,116 @@ async function analyzeFen() {
   if (!moves.length) { st.textContent = 'Нет ходов в ответе'; return; }
 
   st.textContent = '1: ' + moves[0] + (moves[1] ? ' | 2: ' + moves[1] : '') + (moves[2] ? ' | 3: ' + moves[2] : '');
-  Android.sendArrows(JSON.stringify(moves), document.getElementById('flip').checked);
+  Android.sendArrows(JSON.stringify(moves), flipChk.checked);
 }
 
-initEngine();
+/* ================== Автоопределение доски ================== */
+window.onAutoDetectFailed = function (msg) {
+  document.getElementById('status').textContent = 'Авто не сработало: ' + (msg || 'попробуй ручную калибровку');
+};
+
+window.runAutoDetect = function (base64) {
+  const st = document.getElementById('status');
+  st.textContent = 'Автоопределение...';
+  const img = new Image();
+  img.onload = function () {
+    const res = detectBoard(img);
+    if (!res) {
+      st.textContent = 'Доска не найдена. Попробуй ручную калибровку';
+      return;
+    }
+    flipChk.checked = res.flip;
+    localStorage.setItem('flip', res.flip ? '1' : '0');
+    Android.applyBoardRect(res.x, res.y, res.w, res.h, res.flip);
+    st.textContent = 'Доска найдена (за ' + (res.flip ? 'чёрных' : 'белых') + '). Считаю...';
+    setTimeout(analyzeFen, 500);
+  };
+  img.onerror = function () { st.textContent = 'Ошибка декодирования кадра'; };
+  img.src = 'data:image/jpeg;base64,' + base64;
+};
+
+function detectBoard(img) {
+  const cw = 200;
+  const ch = Math.round(cw * img.height / img.width);
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const cx = c.getContext('2d');
+  cx.drawImage(img, 0, 0, cw, ch);
+  const data = cx.getImageData(0, 0, cw, ch).data;
+
+  const L = (x, y) => {
+    if (x < 0 || x >= cw || y < 0 || y >= ch) return 0;
+    const i = (y * cw + x) * 4;
+    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  };
+
+  const minSide = Math.min(cw, ch);
+  let best = null, bestScore = 0;
+
+  for (let sz = 0.50; sz <= 0.98; sz += 0.04) {
+    const size = Math.round(minSide * sz);
+    if (size < 40) continue;
+    const cs = size / 8;
+    const stepX = Math.max(3, Math.round(cs / 3));
+    const stepY = stepX;
+
+    for (let y0 = 0; y0 <= ch - size; y0 += stepY) {
+      for (let x0 = 0; x0 <= cw - size; x0 += stepX) {
+        const lum = new Array(64);
+        for (let r = 0; r < 8; r++) {
+          for (let cc = 0; cc < 8; cc++) {
+            const px = Math.round(x0 + (cc + 0.5) * cs);
+            const py = Math.round(y0 + (r + 0.5) * cs);
+            lum[r * 8 + cc] = L(px, py);
+          }
+        }
+        let adj = 0, total = 0;
+        for (let r = 0; r < 8; r++) {
+          for (let cc = 0; cc < 8; cc++) {
+            const i = r * 8 + cc;
+            if (cc < 7) { total++; if (Math.abs(lum[i] - lum[i + 1]) > 12) adj++; }
+            if (r < 7) { total++; if (Math.abs(lum[i] - lum[i + 8]) > 12) adj++; }
+          }
+        }
+        const sorted = lum.slice().sort((a, b) => a - b);
+        const contrast = (sorted[63] - sorted[0]) / 255;
+        const score = (adj / total) * contrast;
+
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x: x0, y: y0, size: size, lum: lum };
+        }
+      }
+    }
+  }
+
+  if (!best || bestScore < 0.35) return null;
+
+  const cs = best.size / 8;
+  const cellX = best.x;
+  const cellY = best.y + 7 * cs;
+  const samples = [
+    L(Math.round(cellX + 3), Math.round(cellY + 3)),
+    L(Math.round(cellX + cs - 4), Math.round(cellY + 3)),
+    L(Math.round(cellX + 3), Math.round(cellY + cs - 4)),
+    L(Math.round(cellX + cs - 4), Math.round(cellY + cs - 4))
+  ].sort((a, b) => a - b);
+  const blBase = samples[2];
+
+  const sortedLum = best.lum.slice().sort((a, b) => a - b);
+  const avg = sortedLum[32];
+  const flip = blBase > avg;
+
+  return {
+    x: best.x / cw,
+    y: best.y / ch,
+    w: best.size / cw,
+    h: best.size / cw,
+    flip: flip
+  };
+}
+
+loadSelectedEngine();
 </script>
 </body>
 </html>
