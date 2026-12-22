@@ -4,11 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -24,36 +24,58 @@ class MainActivity : Activity() {
             setPadding(60, 60, 60, 60)
         }
         val info = TextView(this).apply {
-            text = "1. Разрешите показ поверх других окон.\n2. Выберите режим и нажмите «Запустить»."
-            textSize = 18f
+            text = "1. Разрешите показ поверх окон.\n2. (Рекомендуется) Включите спец. возможности — тогда не потребуется окно захвата экрана.\n3. Нажмите «Запустить»."
+            textSize = 16f
             setPadding(0, 0, 0, 40)
-        }
-        val trainingSwitch = Switch(this).apply {
-            text = "Учебный режим (для локальных партий)"
-            isChecked = true
         }
         val btnOverlay = Button(this).apply {
             text = "1. Разрешить поверх окон"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                    startActivityForResult(intent, REQUEST_OVERLAY)
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                        REQUEST_OVERLAY
+                    )
                 }
             }
         }
+        val btnA11y = Button(this).apply {
+            text = "2. Включить спец. возможности"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
         val btnStart = Button(this).apply {
-            text = "2. Запустить Assist"
+            text = "3. Запустить Assist"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) return@setOnClickListener
-                val intent = projectionManager.createScreenCaptureIntent()
-                startActivityForResult(intent, REQUEST_CAPTURE)
+                if (Build.VERSION.SDK_INT >= 30 && isA11yEnabled()) {
+                    val serviceIntent = Intent(this@MainActivity, OverlayService::class.java)
+                    startForegroundService(serviceIntent)
+                    finish()
+                } else {
+                    val intent = projectionManager.createScreenCaptureIntent()
+                    startActivityForResult(intent, REQUEST_CAPTURE)
+                }
             }
         }
         layout.addView(info)
-        layout.addView(trainingSwitch)
         layout.addView(btnOverlay)
+        layout.addView(btnA11y)
         layout.addView(btnStart)
         setContentView(layout)
+    }
+
+    private fun isA11yEnabled(): Boolean {
+        return try {
+            val enabled = Settings.Secure.getString(
+                contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            val component = "$packageName/${ChessAccessibilityService::class.java.name}"
+            enabled.split(":").any { it.equals(component, ignoreCase = true) }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
