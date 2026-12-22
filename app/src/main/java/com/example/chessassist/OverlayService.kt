@@ -9,6 +9,7 @@ import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.*
 import android.os.*
+import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
@@ -38,6 +39,8 @@ class OverlayService : Service() {
     private var hideAt = 0L
     private var firstPanelLoad = true
     private var mpCallback: MediaProjection.Callback? = null
+    private var destroyed = false
+    private var useA11y = false
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -62,7 +65,7 @@ class OverlayService : Service() {
         }
         makeArrows()
         makePanel()
-        capture()
+        startCapture()
         return START_STICKY
     }
 
@@ -122,7 +125,7 @@ class OverlayService : Service() {
         val sw = resources.displayMetrics.widthPixels
         pParams = WindowManager.LayoutParams(
             minOf((320 * d).toInt(), sw - (24 * d).toInt()),
-            (560 * d).toInt(),
+            (620 * d).toInt(),
             type(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -159,7 +162,16 @@ class OverlayService : Service() {
         wm.addView(panel, pParams)
     }
 
-    private fun capture() {
+    private fun startCapture() {
+        useA11y = Build.VERSION.SDK_INT >= 30 && ChessAccessibilityService.instance != null
+        if (useA11y) {
+            scheduleA11yShot()
+        } else {
+            startMediaProjectionCapture()
+        }
+    }
+
+    private fun startMediaProjectionCapture() {
         val m = resources.displayMetrics
         val w = maxOf(1, m.widthPixels / 3)
         val hh = maxOf(1, m.heightPixels / 3)
@@ -205,6 +217,38 @@ class OverlayService : Service() {
                 image.close()
             }
         }, null)
+    }
+
+    private fun scheduleA11yShot() {
+        if (destroyed) return
+        val delay = if (forceFrame) 60L else 700L
+        h.postDelayed({
+            if (destroyed) return@postDelayed
+            if (!streaming || !minimized) {
+                scheduleA11yShot()
+                return@postDelayed
+            }
+            val svc = ChessAccessibilityService.instance
+            if (svc == null) {
+                scheduleA11yShot()
+                return@postDelayed
+            }
+            val f = forceFrame
+            forceFrame = false
+            h.post { if (::arrows.isInitialized) arrows.visibility = View.INVISIBLE }
+            h.postDelayed({
+                svc.takeScreenshot { bmp ->
+                    if (bmp != null && !destroyed) {
+                        pushFrame(bmp, f)
+                        bmp.recycle()
+                    }
+                    h.post {
+                        if (::arrows.isInitialized) arrows.visibility = View.VISIBLE
+                        scheduleA11yShot()
+                    }
+                }
+            }, 80)
+        }, delay)
     }
 
     private fun requestCleanFrame(force: Boolean) {
@@ -262,7 +306,7 @@ class OverlayService : Service() {
         val d = resources.displayMetrics.density
         val sw = resources.displayMetrics.widthPixels
         pParams.width = minOf((320 * d).toInt(), sw - (24 * d).toInt())
-        pParams.height = (560 * d).toInt()
+        pParams.height = (620 * d).toInt()
         wm.updateViewLayout(panel, pParams)
         panel.post {
             if (::panel.isInitialized) {
@@ -412,10 +456,28 @@ class OverlayService : Service() {
                 arrows.evaluateJavascript(script, null)
             }
         }
+
+        @JavascriptInterface
+        fun openA11ySettings() {
+            h.post {
+                try {
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun isA11yEnabled(): Boolean {
+            return ChessAccessibilityService.instance != null
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        destroyed = true
+        h.removeCallbacksAndMessages(null)
         val cb = mpCallback
         if (cb != null) {
             try {
