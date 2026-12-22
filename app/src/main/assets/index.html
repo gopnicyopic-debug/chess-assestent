@@ -6,164 +6,317 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <style>
   body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; }
-  #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; p<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<style>
-  body { margin: 0; padding: 0; background: transparent; font-family: sans-serif; overflow: hidden; }
+  canvas { touch-action: none; }
   #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
-  #panel { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 400px; background: #2a1b54; border-radius: 20px; padding: 20px; color: white; pointer-events: auto; z-index: 20; display: flex; flex-direction: column; gap: 15px; border: 1px solid #4a3b82; }
-  .header { display: flex; justify-content: space-between; border-bottom: 1px solid #4a3b82; padding-bottom: 10px; }
-  .header h2 { margin: 0; font-size: 18px; }
-  .elo-control { display: flex; align-items: center; justify-content: space-between; }
-  input[type=range] { width: 150px; }
-  button { padding: 14px; background: #7055e6; color: white; border: none; border-radius: 10px; font-weight: bold; font-size: 16px; }
-  #status { font-size: 12px; color: #00e676; text-align: center; }
+
+  #menu {
+    position: absolute; bottom: 160px; right: 16px; width: 300px;
+    background: #1a1a2e; border-radius: 20px; padding: 16px;
+    color: #fff; pointer-events: auto; z-index: 20;
+    display: none; flex-direction: column; gap: 10px;
+    border: 1px solid #4a00e0; box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+  }
+  .title { font-weight: bold; font-size: 14px; color: #8e2de2; text-align: center; }
+  .row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; gap: 8px; }
+  input[type=range] { width: 100%; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 6px; border-radius: 8px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px; }
+  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 4px; font-size: 12px; }
+  button { padding: 10px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 14px; }
+  button.red { background: #e94560; }
+  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 14px; }
 </style>
 </head>
 <body>
   <canvas id="overlay"></canvas>
-  <div id="panel">
-    <div class="header">
-      <h2>Ассистент</h2>
-      <span>Stockfish</span>
-    </div>
-    <div class="elo-control">
+
+  <div id="menu">
+    <div class="title">CHESS ASSIST</div>
+
+    <div class="row">
       <span>ELO: <b id="elo-val">2000</b></span>
-      <input type="range" id="elo" min="100" max="3200" step="100" value="2000">
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:150px">
     </div>
-    <button onclick="Android.closeOverlay()">Закрыть</button>
-    <div id="status">Ожидание кадра...</div>
+
+    <div class="row">
+      <span>Режим</span>
+      <select id="mode">
+        <option value="sport">Спорт (быстро)</option>
+        <option value="medium" selected>Средний</option>
+        <option value="deep">Глубокий</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <label><input type="checkbox" id="flip"> Играю чёрными</label>
+    </div>
+
+    <button onclick="startCalibration()">Калибровать доску</button>
+
+    <input type="text" id="fen" placeholder="FEN позиции (для теста)" />
+    <button onclick="analyzeInputFen()">Анализ FEN</button>
+
+    <div id="status">Загрузка движка...</div>
+
+    <button onclick="Android.closeMenu()">Продолжить игру</button>
+    <button class="red" onclick="Android.closeOverlay()">Закрыть ассистента</button>
   </div>
+
 <script>
+/* ---------- базовое ---------- */
 const canvas = document.getElementById('overlay');
 const ctx = canvas.getContext('2d');
 let frameCount = 0;
+
 function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
 window.addEventListener('resize', resize);
 resize();
-document.getElementById('elo').oninput = function() { document.getElementById('elo-val').textContent = this.value; };
 
-window.receiveFrame = function(base64) {
-    frameCount++;
-    document.getElementById('status').textContent = 'Кадров: ' + frameCount;
-    let img = new Image();
-    img.onload = function() {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = '#00e676';
-        ctx.lineWidth = 12;
-        ctx.lineCap = 'round';
-        let startX = canvas.width / 2 - 50;
-        let startY = canvas.height / 2 + 150;
-        let endX = canvas.width / 2 + 50;
-        let endY = canvas.height / 2 - 150;
-        ctx.beginPath(); ctx.moveTo(startX, startY); ctx.lineTo(endX, endY); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(endX, endY); ctx.lineTo(endX - 30, endY + 60); ctx.moveTo(endX, endY); : 10px 20px; border-radius: 20px; color: white; z-index: 20; display: flex; align-items: center; gap: 15px; pointer-events: auto; border: 1px solid #444;}
-  #status { font-size: 12px; 
-  <div style="font-size: 12px; text-align: center;">ELO<br><span id="eloVal">2000</span></div>
-  <input type="range" id="elo" min="100" max="3200" step="50" value="2000">
-  <div id="status">Ожидание...</div>
-  <button onclick="Android.closeOverlay()">X</button>
-</div>
+/* ---------- меню ---------- */
+window.openMenu = function () { document.getElementById('menu').style.display = 'flex'; };
+window.closeMenu = function () { document.getElementById('menu').style.display = 'none'; };
 
-<script>
-const canvas = document.getElementById('overlay');
-const ctx = canvas.getContext('2d');
-const statusDiv = document.getElementById('status');
-const eloInput = document.getElementById('elo');
-const eloVal = document.getElementById('eloVal');
-const game = new Chess();
-let engine = null;
+/* ---------- калибровка доски ---------- */
+let calibrating = false;
+let calibStart = null;
+let calibRect = null;
 let boardRect = null;
-let lastFrame = null;
-let processing = false;
 
-// Масштабирование канваса под экран
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+try {
+  const saved = localStorage.getItem('boardRect');
+  if (saved) boardRect = JSON.parse(saved);
+} catch (e) {}
+
+function drawCalibRect(r, color) {
+  ctx.save();
+  ctx.strokeStyle = color || '#ffd60a';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 8]);
+  ctx.strokeRect(r.x, r.y, r.w, r.h);
+  ctx.restore();
 }
-window.addEventListener('resize', resize);
-resize();
 
-// Инициализация движка Stockfish
+function startCalibration() {
+  calibrating = true;
+  calibStart = null;
+  calibRect = null;
+  canvas.style.pointerEvents = 'auto';
+  document.getElementById('status').textContent = 'Обведи доску пальцем (прямоугольник 8×8)';
+}
+
+function touchPos(e) {
+  const t = e.touches && e.touches[0] ? e.touches[0] : e;
+  return { x: t.clientX, y: t.clientY };
+}
+
+canvas.addEventListener('touchstart', function (e) {
+  if (!calibrating) return;
+  e.preventDefault();
+  calibStart = touchPos(e);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function (e) {
+  if (!calibrating || !calibStart) return;
+  e.preventDefault();
+  const p = touchPos(e);
+  calibRect = {
+    x: Math.min(calibStart.x, p.x),
+    y: Math.min(calibStart.y, p.y),
+    w: Math.abs(p.x - calibStart.x),
+    h: Math.abs(p.y - calibStart.y)
+  };
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawCalibRect(calibRect);
+}, { passive: false });
+
+canvas.addEventListener('touchend', function (e) {
+  if (!calibrating || !calibRect) return;
+  e.preventDefault();
+  if (calibRect.w < 120 || calibRect.h < 120) {
+    document.getElementById('status').textContent = 'Слишком маленький прямоугольник. Попробуй ещё раз.';
+    return;
+  }
+  calibrating = false;
+  boardRect = calibRect;
+  localStorage.setItem('boardRect', JSON.stringify(boardRect));
+  canvas.style.pointerEvents = 'none';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  document.getElementById('status').textContent = 'Доска откалибрована';
+}, { passive: false });
+
+/* ---------- координаты клеток ---------- */
+function sqCenter(sq) {
+  const file = sq.charCodeAt(0) - 97;
+  const rank = parseInt(sq[1], 10) - 1;
+  const flip = document.getElementById('flip').checked;
+  const col = flip ? 7 - file : file;
+  const row = flip ? rank : 7 - rank;
+  return [
+    boardRect.x + (col + 0.5) * boardRect.w / 8,
+    boardRect.y + (row + 0.5) * boardRect.h / 8
+  ];
+}
+
+function drawArrow(from, to, color) {
+  if (!boardRect) return;
+  const [x1, y1] = sqCenter(from);
+  const [x2, y2] = sqCenter(to);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 12;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const hl = 34;
+  [-2.5, 2.5].forEach(function (s) {
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 + hl * Math.cos(ang + s), y2 + hl * Math.sin(ang + s));
+    ctx.stroke();
+  });
+}
+
+function drawBestArrows(cands) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!boardRect || !cands) return;
+  const colors = ['#4caf50', '#ffd60a', '#ff3b30'];
+  cands.slice(0, 3).forEach(function (c, i) {
+    if (c && c.move && c.move.length >= 4) {
+      drawArrow(c.move.slice(0, 2), c.move.slice(2, 4), colors[i]);
+    }
+  });
+}
+
+/* ---------- кадры из Android ---------- */
+window.receiveFrame = function (base64) {
+  frameCount++;
+  document.getElementById('status').textContent = 'Кадров: ' + frameCount;
+};
+
+/* ---------- движок ---------- */
+let engine = null;
+let engineReady = false;
+let pending = null;
+
+const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
+
 async function initEngine() {
-    statusDiv.textContent = "Загрузка движка...";
-    try {
-        const url = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
-        const base = url.slice(0, url.lastIndexOf('/')+1);
-        const txt = await (await fetch(url)).text();
-        const pre = `var Module={locateFile:function(f){return '${base}'+f;}};\n`;
-        const worker = new Worker(URL.createObjectURL(new Blob([pre+txt], {type:'application/javascript'})));
-        
-        worker.onmessage = (e) => {
-            const line = typeof e.data === 'string' ? e.data : '';
-            if (line.includes('bestmove')) {
-                processing = false;
-                drawBestMove(line.split(' ')[1]);
-            }
-        };
-        worker.postMessage('uci');
-        worker.postMessage('setoption name MultiPV value 3');
-        engine = worker;
-        statusDiv.textContent = "Движок готов";
-    } catch(e) {
-        statusDiv.textContent = "Ошибка движка";
-    }
-}
+  try {
+    const base = ENGINE_URL.slice(0, ENGINE_URL.lastIndexOf('/') + 1);
+    const txt = await (await fetch(ENGINE_URL)).text();
+    const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
+    const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
 
-// Прием кадра из Android (Kotlin)
-window.receiveFrame = function(base64) {
-    if (processing || !engine) return;
-    const img = new Image();
-    img.onload = () => {
-        detectBoardAndMove(img);
+    worker.onmessage = function (e) {
+      const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
+      d.split('\n').forEach(onEngineLine);
     };
-    img.src = 'data:image/jpeg;base64,' + base64;
-};
 
-// Автоопределение доски по градиентам (упрощенное)
-function detectBoardAndMove(img) {
-    // В реальном проекте здесь мощный алгоритм. 
-    // Для теста мы просто берем центр экрана и предполагаем, что доска там.
-    // В финальной версии мы вернем сложный поиск.
-    
-    // Заглушка для теста: если мы видим картинку, пытаемся найти ход.
-    // В реальности нужно вычислить boardRect по градиентам.
-    
-    // Временная логика для теста:
-    if (!boardRect) {
-        const size = Math.min(img.width, img.height) * 0.8;
-        boardRect = {
-            x: (img.width - size) / 2,
-            y: (img.height - size) / 2,
-            w: size,
-            h: size
-        };
-        statusDiv.textContent = "Доска найдена";
+    await new Promise(function (res) {
+      const t = setInterval(function () {
+        if (engineReady) { clearInterval(t); res(); }
+      }, 50);
+      setTimeout(function () { clearInterval(t); res(); }, 10000);
+    });
+
+    worker.postMessage('uci');
+    worker.postMessage('setoption name MultiPV value 3');
+    engine = worker;
+    if (engineReady) {
+      document.getElementById('status').textContent = 'Движок готов';
+    } else {
+      document.getElementById('status').textContent = 'Движок не загрузился';
     }
-    
-    // Тут должен быть код распознавания фигур и обновления game.move()
-    // Для теста просто запрашиваем лучший ход из начальной позиции
-    if (game.history().length === 0) {
-        game.move('e4'); // просто для примера, чтобы движок начал думать
-        askEngine();
-    }
+  } catch (e) {
+    document.getElementById('status').textContent = 'Ошибка движка';
+  }
 }
 
-eloInput.oninput = () => {
-    eloVal.textContent = eloInput.value;
+function onEngineLine(line) {
+  if (line.includes('uciok') || line.includes('readyok')) { engineReady = true; }
+  if (!pending) return;
+
+  if (line.indexOf('info') === 0 && line.indexOf(' multipv ') >= 0) {
+    const mMulti = line.match(/ multipv (\d+)/);
+    const mScore = line.match(/score (cp|mate) (-?\d+)/);
+    const mPv = line.match(/ pv (.+)$/);
+    if (mMulti && mScore && mPv) {
+      const idx = parseInt(mMulti[1], 10);
+      const type = mScore[1];
+      let val = parseInt(mScore[2], 10);
+      const pv = mPv[1].trim().split(/\s+/);
+      pending.candidates[idx] = {
+        move: pv[0],
+        eval: type === 'cp' ? val / 100 : (val > 0 ? 99 : -99)
+      };
+    }
+  }
+
+  if (line.indexOf('bestmove') === 0) {
+    const cb = pending;
+    pending = null;
+    cb.resolve(cb.candidates);
+  }
+}
+
+function applyElo(elo) {
+  elo = parseInt(elo, 10);
+  if (elo >= 1320) {
+    engine.postMessage('setoption name UCI_LimitStrength value true');
+    engine.postMessage('setoption name UCI_Elo value ' + Math.min(elo, 3190));
+    engine.postMessage('setoption name Skill Level value 20');
+  } else {
+    engine.postMessage('setoption name UCI_LimitStrength value false');
+    engine.postMessage('setoption name Skill Level value ' + Math.max(1, Math.round(elo / 66)));
+  }
+}
+
+function analyzeFen(fen) {
+  return new Promise(function (res) {
+    if (!engine || !engineReady) { res(null); return; }
+    pending = { resolve: res, candidates: {} };
+    applyElo(document.getElementById('elo').value);
+    const mode = document.getElementById('mode').value;
+    engine.postMessage('position fen ' + fen);
+    if (mode === 'sport') engine.postMessage('go movetime 250');
+    else if (mode === 'medium') engine.postMessage('go depth 16');
+    else engine.postMessage('go depth 18');
+
+    const timeout = mode === 'sport' ? 2500 : (mode === 'medium' ? 8000 : 20000);
+    setTimeout(function () {
+      if (pending) {
+        const cb = pending; pending = null;
+        cb.resolve(cb.candidates);
+      }
+    }, timeout);
+  });
+}
+
+async function analyzeInputFen() {
+  const fen = document.getElementById('fen').value.trim();
+  if (!fen) { document.getElementById('status').textContent = 'Введи FEN'; return; }
+  document.getElementById('status').textContent = 'Считаю...';
+  const res = await analyzeFen(fen);
+  if (!res) { document.getElementById('status').textContent = 'Движок не готов'; return; }
+  const cands = [res[1], res[2], res[3]].filter(Boolean);
+  if (!cands.length) { document.getElementById('status').textContent = 'Нет ответа движка'; return; }
+  document.getElementById('status').textContent = '1: ' + cands[0].move + (cands[1] ? ' | 2: ' + cands[1].move : '') + (cands[2] ? ' | 3: ' + cands[2].move : '');
+  drawBestArrows(cands);
+}
+
+/* ---------- интерфейс ---------- */
+document.getElementById('elo').oninput = function () {
+  document.getElementById('elo-val').textContent = this.value;
+  localStorage.setItem('elo', this.value);
+};
+document.getElementById('elo').value = localStorage.getItem('elo') || 2000;
+document.getElementById('elo-val').textContent = document.getElementById('elo').value;
+
+document.getElementById('mode').value = localStorage.getItem('mode') || 'medium';
+document.getElementById('mode').onchange = function () {
+  localStorage.setItem('mode', this.value);
 };
 
-function askEngine() {
-    if (!engine || processing) return;
-    processing = true;
-    statusDiv.textContent = "Думает...";
-    
-    const elo = parseInt(eloInput.value);
-    if (elo >= 1320) {
-        engine.postMessage('setoption name UCI_LimitStrength value true');
-        engine.postMessage(`setoption name UCI_Elo value ${elo}`);
-    } els
+/* ---------- старт ---------- */
+initEngine();
+</script>
+</body>
+</html>
