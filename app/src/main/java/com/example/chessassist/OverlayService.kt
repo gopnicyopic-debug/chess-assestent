@@ -87,6 +87,9 @@ class OverlayService : Service() {
             }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.allowFileAccessFromFileURLs = true
+            settings.allowUniversalAccessFromFileURLs = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
             loadUrl("file:///android_asset/arrows.html")
@@ -114,6 +117,9 @@ class OverlayService : Service() {
             webViewClient = WebViewClient()
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.allowFileAccessFromFileURLs = true
+            settings.allowUniversalAccessFromFileURLs = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
             loadUrl("file:///android_asset/panel.html")
