@@ -29,6 +29,9 @@ class OverlayService : Service() {
     private var minimized = false
     private var savedScript: String? = null
     private var lastFrame: Bitmap? = null
+    private var streaming = false
+    private var lastFrameTime = 0L
+    private var forceFrame = false
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -106,7 +109,7 @@ class OverlayService : Service() {
         val sw = resources.displayMetrics.widthPixels
         pParams = WindowManager.LayoutParams(
             minOf((320 * d).toInt(), sw - (24 * d).toInt()),
-            (520 * d).toInt(),
+            (560 * d).toInt(),
             type(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -140,21 +143,40 @@ class OverlayService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir?.surface, null, null)
 
         ir?.setOnImageAvailableListener({ r ->
-            val image = try { r.acquireLatestImage() } catch (_: Exception) { null } ?: return@setOnImageAvailableListener
+            val image = try { r.acquireLatestImage() } catch (_: Exception) { null }
+                ?: return@setOnImageAvailableListener
             try {
-                val planes = image.planes
-                val buffer = planes[0].buffer
-                val ps = planes[0].pixelStride
-                val rs = planes[0].rowStride
-                val pad = rs - ps * w
-                var bmp = Bitmap.createBitmap(w + pad / ps, hh, Bitmap.Config.ARGB_8888)
-                bmp.copyPixelsFromBuffer(buffer)
-                if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
-                lastFrame?.recycle()
-                lastFrame = bmp
-            } catch (_: Exception) {}
-            image.close()
+                val now = System.currentTimeMillis()
+                val need = (streaming && now - lastFrameTime > 1100) || forceFrame
+                if (need) {
+                    forceFrame = false
+                    lastFrameTime = now
+                    val planes = image.planes
+                    val buffer = planes[0].buffer
+                    val ps = planes[0].pixelStride
+                    val rs = planes[0].rowStride
+                    val pad = rs - ps * w
+                    var bmp = Bitmap.createBitmap(w + pad / ps, hh, Bitmap.Config.ARGB_8888)
+                    bmp.copyPixelsFromBuffer(buffer)
+                    if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
+                    lastFrame?.recycle()
+                    lastFrame = bmp
+                    if (streaming) pushFrame(bmp, false)
+                }
+            } catch (_: Exception) {
+            } finally {
+                image.close()
+            }
         }, null)
+    }
+
+    private fun pushFrame(bmp: Bitmap, force: Boolean) {
+        try {
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            panel.evaluateJavascript("onAutoFrame('$b64', $force)", null)
+        } catch (_: Exception) {}
     }
 
     private fun minimize() {
@@ -173,7 +195,7 @@ class OverlayService : Service() {
         val d = resources.displayMetrics.density
         val sw = resources.displayMetrics.widthPixels
         pParams.width = minOf((320 * d).toInt(), sw - (24 * d).toInt())
-        pParams.height = (520 * d).toInt()
+        pParams.height = (560 * d).toInt()
         wm.updateViewLayout(panel, pParams)
         panel.evaluateJavascript("setMinimized(false)", null)
     }
@@ -200,22 +222,6 @@ class OverlayService : Service() {
         panel.evaluateJavascript("onCalibrated && onCalibrated()", null)
     }
 
-    private fun sendFrameToPanel() {
-        val bmp = lastFrame
-        if (bmp == null) {
-            panel.evaluateJavascript("onAutoDetectFailed('Кадр ещё не готов — подожди секунду')", null)
-            return
-        }
-        try {
-            val baos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 60, baos)
-            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            panel.evaluateJavascript("runAutoDetect('$b64')", null)
-        } catch (e: Exception) {
-            panel.evaluateJavascript("onAutoDetectFailed('${e.message}')", null)
-        }
-    }
-
     inner class Bridge {
         @JavascriptInterface fun closeOverlay() { h.post { stopSelf() } }
         @JavascriptInterface fun movePanel(dx: Int, dy: Int) {
@@ -239,13 +245,19 @@ class OverlayService : Service() {
         @JavascriptInterface fun setFlip(flip: Boolean) {
             h.post { arrows.evaluateJavascript("setFlip($flip)", null) }
         }
+        @JavascriptInterface fun startVision() { h.post { streaming = true } }
+        @JavascriptInterface fun stopVision() { h.post { streaming = false } }
         @JavascriptInterface fun autoCalibrate() {
-            h.post { sendFrameToPanel() }
+            h.post {
+                forceFrame = true
+                streaming = true
+            }
         }
         @JavascriptInterface fun applyBoardRect(x: Float, y: Float, w: Float, hh: Float, flip: Boolean) {
             h.post {
                 val script = String.format(Locale.US,
-                    "setBoardRect(%.5f,%.5f,%.5f,%.5f,%s)", x, y, w, hh, if (flip) "true" else "false")
+                    "setBoardRect(%.5f,%.5f,%.5f,%.5f,%s)",
+                    x, y, w, hh, if (flip) "true" else "false")
                 savedScript = script
                 arrows.evaluateJavascript(script, null)
             }
