@@ -56,9 +56,7 @@ class OverlayService : Service() {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mp = mgr.getMediaProjection(rc, data)
             val cb = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopSelf()
-                }
+                override fun onStop() { stopSelf() }
             }
             mpCallback = cb
             mp?.registerCallback(cb, null)
@@ -146,7 +144,7 @@ class OverlayService : Service() {
                             if (!minimized) minimize()
                             streaming = true
                             forceFrame = true
-                        }, 450)
+                        }, 250)
                     }
                 }
             }
@@ -173,8 +171,8 @@ class OverlayService : Service() {
 
     private fun startMediaProjectionCapture() {
         val m = resources.displayMetrics
-        val w = maxOf(1, m.widthPixels / 3)
-        val hh = maxOf(1, m.heightPixels / 3)
+        val w = maxOf(1, m.widthPixels / 2)
+        val hh = maxOf(1, m.heightPixels / 2)
         ir = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2)
         vd = mp?.createVirtualDisplay(
             "ScreenCapture", w, hh, m.densityDpi,
@@ -188,12 +186,12 @@ class OverlayService : Service() {
             try {
                 val now = System.currentTimeMillis()
                 if (streaming && minimized) {
-                    if (!waitingClean && (now - lastPush > 700 || forceFrame)) {
+                    if (!waitingClean && (now - lastPush > 400 || forceFrame)) {
                         val f = forceFrame
                         forceFrame = false
                         requestCleanFrame(f)
                     }
-                    if (waitingClean && now - hideAt > 90) {
+                    if (waitingClean && now - hideAt > 50) {
                         waitingClean = false
                         lastPush = now
                         val f = cleanForce
@@ -221,7 +219,7 @@ class OverlayService : Service() {
 
     private fun scheduleA11yShot() {
         if (destroyed) return
-        val delay = if (forceFrame) 60L else 700L
+        val delay = if (forceFrame) 30L else 400L
         h.postDelayed({
             if (destroyed) return@postDelayed
             if (!streaming || !minimized) {
@@ -247,7 +245,7 @@ class OverlayService : Service() {
                         scheduleA11yShot()
                     }
                 }
-            }, 80)
+            }, 50)
         }, delay)
     }
 
@@ -266,14 +264,14 @@ class OverlayService : Service() {
                 cleanForce = false
                 h.post { if (::arrows.isInitialized) arrows.visibility = View.VISIBLE }
             }
-        }, 600)
+        }, 300)
     }
 
     private fun pushFrame(bmp: Bitmap, force: Boolean) {
         if (!::panel.isInitialized) return
         try {
             val baos = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 50, baos)
             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             panel.post {
                 if (::panel.isInitialized) {
@@ -345,9 +343,7 @@ class OverlayService : Service() {
 
     inner class Bridge {
         @JavascriptInterface
-        fun closeOverlay() {
-            h.post { stopSelf() }
-        }
+        fun closeOverlay() { h.post { stopSelf() } }
 
         @JavascriptInterface
         fun movePanel(dx: Int, dy: Int) {
@@ -376,9 +372,7 @@ class OverlayService : Service() {
         }
 
         @JavascriptInterface
-        fun startCalibration() {
-            h.post { startCal() }
-        }
+        fun startCalibration() { h.post { startCal() } }
 
         @JavascriptInterface
         fun finishCalibration(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
@@ -430,9 +424,7 @@ class OverlayService : Service() {
         }
 
         @JavascriptInterface
-        fun stopVision() {
-            h.post { streaming = false }
-        }
+        fun stopVision() { h.post { streaming = false } }
 
         @JavascriptInterface
         fun autoCalibrate() {
@@ -480,10 +472,7 @@ class OverlayService : Service() {
         h.removeCallbacksAndMessages(null)
         val cb = mpCallback
         if (cb != null) {
-            try {
-                mp?.unregisterCallback(cb)
-            } catch (_: Exception) {
-            }
+            try { mp?.unregisterCallback(cb) } catch (_: Exception) {}
         }
         mp?.stop()
         vd?.release()
