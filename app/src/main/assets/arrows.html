@@ -22,25 +22,22 @@ let startPoint = null;
 let calibRect = null;
 
 try {
-  const saved = localStorage.getItem('boardRect');
-  if (saved) boardRect = JSON.parse(saved);
+  const s = localStorage.getItem('boardRect');
+  if (s) boardRect = JSON.parse(s);
+  flip = localStorage.getItem('flip') === '1';
 } catch (e) {}
 
-function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-  draw();
-}
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; draw(); }
 window.addEventListener('resize', resize);
 resize();
 
 function drawBanner(text) {
   const w = canvas.width;
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
   ctx.fillRect(0, 40, w, 56);
   ctx.fillStyle = '#fff';
-  ctx.font = 'bold 20px sans-serif';
+  ctx.font = 'bold 18px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, w / 2, 68);
@@ -48,23 +45,63 @@ function drawBanner(text) {
 }
 
 function drawArrow(x1, y1, x2, y2, color, lineWidth) {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const headLen = lineWidth * 3.2;
+  const headWid = lineWidth * 2.2;
+
+  // Тень/обводка (белая) для видимости на любом фоне
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = lineWidth + 6;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2 - headLen * 0.7 * Math.cos(ang), y2 - headLen * 0.7 * Math.sin(ang));
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(
+    x2 - headLen * Math.cos(ang) + headWid * Math.sin(ang),
+    y2 - headLen * Math.sin(ang) - headWid * Math.cos(ang)
+  );
+  ctx.lineTo(
+    x2 - headLen * Math.cos(ang) - headWid * Math.sin(ang),
+    y2 - headLen * Math.sin(ang) + headWid * Math.cos(ang)
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Основная стрелка
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = lineWidth;
-  ctx.lineCap = 'round';
+
   ctx.beginPath();
   ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  ctx.lineTo(x2 - headLen * 0.7 * Math.cos(ang), y2 - headLen * 0.7 * Math.sin(ang));
   ctx.stroke();
 
-  const ang = Math.atan2(y2 - y1, x2 - x1);
-  const hl = lineWidth * 3.2;
   ctx.beginPath();
   ctx.moveTo(x2, y2);
-  ctx.lineTo(x2 + hl * Math.cos(ang - 0.55), y2 + hl * Math.sin(ang - 0.55));
-  ctx.lineTo(x2 + hl * Math.cos(ang + 0.55), y2 + hl * Math.sin(ang + 0.55));
+  ctx.lineTo(
+    x2 - headLen * Math.cos(ang) + headWid * Math.sin(ang),
+    y2 - headLen * Math.sin(ang) - headWid * Math.cos(ang)
+  );
+  ctx.lineTo(
+    x2 - headLen * Math.cos(ang) - headWid * Math.sin(ang),
+    y2 - headLen * Math.sin(ang) + headWid * Math.cos(ang)
+  );
   ctx.closePath();
   ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(x1, y1, lineWidth * 0.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 function sqCenter(sq, bx, by, bw, bh) {
@@ -72,17 +109,14 @@ function sqCenter(sq, bx, by, bw, bh) {
   const rank = parseInt(sq[1], 10) - 1;
   const col = flip ? 7 - file : file;
   const row = flip ? rank : 7 - rank;
-  return [
-    bx + (col + 0.5) * bw / 8,
-    by + (row + 0.5) * bh / 8
-  ];
+  return [bx + (col + 0.5) * bw / 8, by + (row + 0.5) * bh / 8];
 }
 
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (calibrating) {
-    drawBanner(calibRect ? 'Отпусти палец, чтобы сохранить доску' : 'Обведи доску пальцем (прямоугольник 8×8)');
+    drawBanner(calibRect ? 'Отпусти палец, чтобы сохранить' : 'Обведи доску пальцем 8×8');
     if (calibRect) {
       ctx.save();
       ctx.strokeStyle = '#ffd60a';
@@ -94,22 +128,19 @@ function draw() {
     return;
   }
 
-  if (!boardRect || !arrows || arrows.length === 0) return;
+  if (!boardRect || !arrows || !arrows.length) return;
 
   const bx = boardRect.x * canvas.width;
   const by = boardRect.y * canvas.height;
   const bw = boardRect.w * canvas.width;
   const bh = boardRect.h * canvas.height;
-
-  const colors = ['#4caf50', '#ffd60a', '#ff3b30'];
-  const lw = Math.max(8, bw / 45);
+  const colors = ['#2ecc71', '#f1c40f', '#e74c3c'];
+  const lw = Math.max(10, bw / 32);
 
   arrows.slice(0, 3).forEach(function (mv, i) {
     if (!mv || mv.length < 4) return;
-    const from = mv.slice(0, 2);
-    const to = mv.slice(2, 4);
-    const p1 = sqCenter(from, bx, by, bw, bh);
-    const p2 = sqCenter(to, bx, by, bw, bh);
+    const p1 = sqCenter(mv.slice(0, 2), bx, by, bw, bh);
+    const p2 = sqCenter(mv.slice(2, 4), bx, by, bw, bh);
     drawArrow(p1[0], p1[1], p2[0], p2[1], colors[i], lw);
   });
 }
@@ -141,10 +172,8 @@ document.addEventListener('touchmove', function (e) {
   e.preventDefault();
   const p = pos(e);
   calibRect = {
-    x: Math.min(startPoint.x, p.x),
-    y: Math.min(startPoint.y, p.y),
-    w: Math.abs(p.x - startPoint.x),
-    h: Math.abs(p.y - startPoint.y)
+    x: Math.min(startPoint.x, p.x), y: Math.min(startPoint.y, p.y),
+    w: Math.abs(p.x - startPoint.x), h: Math.abs(p.y - startPoint.y)
   };
   draw();
 }, { passive: false });
@@ -152,17 +181,13 @@ document.addEventListener('touchmove', function (e) {
 document.addEventListener('touchend', function (e) {
   if (!calibrating || !calibRect) return;
   e.preventDefault();
-
   if (calibRect.w > 120 && calibRect.h > 120) {
     calibrating = false;
     canvas.style.pointerEvents = 'none';
     Android.finishCalibration(
-      Math.round(calibRect.x),
-      Math.round(calibRect.y),
-      Math.round(calibRect.w),
-      Math.round(calibRect.h),
-      window.innerWidth,
-      window.innerHeight
+      Math.round(calibRect.x), Math.round(calibRect.y),
+      Math.round(calibRect.w), Math.round(calibRect.h),
+      window.innerWidth, window.innerHeight
     );
   } else {
     calibRect = null;
@@ -171,22 +196,29 @@ document.addEventListener('touchend', function (e) {
 }, { passive: false });
 
 /* --- вызовы из Kotlin --- */
-window.setBoardRect = function (nx, ny, nw, nh) {
+window.setBoardRect = function (nx, ny, nw, nh, flipVal) {
   boardRect = { x: nx, y: ny, w: nw, h: nh };
-  try { localStorage.setItem('boardRect', JSON.stringify(boardRect)); } catch (e) {}
+  if (typeof flipVal === 'boolean') flip = flipVal;
+  try {
+    localStorage.setItem('boardRect', JSON.stringify(boardRect));
+    localStorage.setItem('flip', flip ? '1' : '0');
+  } catch (e) {}
   draw();
 };
 
 window.setArrows = function (jsonStr, flipVal) {
   try { arrows = JSON.parse(jsonStr); } catch (e) { arrows = []; }
-  flip = !!flipVal;
+  if (typeof flipVal === 'boolean') flip = flipVal;
   draw();
 };
 
-window.clearArrows = function () {
-  arrows = [];
+window.setFlip = function (val) {
+  flip = !!val;
+  localStorage.setItem('flip', flip ? '1' : '0');
   draw();
 };
+
+window.clearArrows = function () { arrows = []; draw(); };
 </script>
 </body>
 </html>
