@@ -4,60 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <style>
-  html, body {
-    margin: 0; padding: 0; width: 100%; height: 100%;
-    background: transparent; overflow: hidden; font-family: sans-serif;
-  }
-  #card {
-    width: 100%; height: 100%; box-sizing: border-box;
-    background: #1a1a2e; border: 1px solid #4a00e0; border-radius: 20px;
-    color: #fff; display: flex; flex-direction: column; overflow: hidden;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
-  }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; font-family: sans-serif; }
+  #card { width: 100%; height: 100%; box-sizing: border-box; background: #1a1a2e; border: 1px solid #4a00e0; border-radius: 20px; color: #fff; display: flex; flex-direction: column; overflow: hidden; }
   body.minimized #card { display: none; }
-  #mini {
-    display: none; width: 100%; height: 100%; border-radius: 50%;
-    background: linear-gradient(135deg, #4a00e0, #8e2de2);
-    border: 2px solid #fff; align-items: center; justify-content: center;
-    color: #fff; font-size: 34px; touch-action: none; user-select: none;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.6);
-  }
+  #mini { display: none; width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(135deg, #4a00e0, #8e2de2); border: 2px solid #fff; align-items: center; justify-content: center; color: #fff; font-size: 34px; touch-action: none; user-select: none; }
   body.minimized #mini { display: flex; }
-
-  #dragBar {
-    display: flex; align-items: center;
-    height: 44px; padding: 0 10px; background: #241b44;
-    touch-action: none; flex-shrink: 0;
-  }
-  #titleArea {
-    flex: 1; height: 100%; display: flex; align-items: center;
-    font-weight: bold; font-size: 14px; color: #b9a8ff;
-    touch-action: none;
-  }
-  .winbtn {
-    width: 36px; height: 36px; margin-left: 6px;
-    border: none; border-radius: 10px; background: #3a2a70; color: #fff;
-    font-size: 16px; font-weight: bold; line-height: 1;
-  }
-
-  #content {
-    padding: 12px; display: flex; flex-direction: column; gap: 10px;
-    overflow-y: auto; flex: 1;
-  }
+  #dragBar { display: flex; align-items: center; height: 44px; padding: 0 10px; background: #241b44; touch-action: none; flex-shrink: 0; }
+  #titleArea { flex: 1; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 14px; color: #b9a8ff; touch-action: none; }
+  .winbtn { width: 36px; height: 36px; margin-left: 6px; border: none; border-radius: 10px; background: #3a2a70; color: #fff; font-size: 16px; font-weight: bold; line-height: 1; }
+  #content { padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex: 1; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
   input[type=range] { width: 100%; }
-  input[type=text] {
-    width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px;
-    border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px;
-  }
-  select {
-    background: #2b2b45; color: #fff; border: 1px solid #4a00e0;
-    border-radius: 8px; padding: 6px; font-size: 12px;
-  }
-  button {
-    padding: 11px; background: #7055e6; color: #fff; border: none;
-    border-radius: 10px; font-weight: bold; font-size: 14px;
-  }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px; }
+  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 6px; font-size: 12px; }
+  button { padding: 11px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 14px; }
   button.ghost { background: #2b2b45; }
   #status { font-size: 11px; color: #00e676; text-align: center; min-height: 30px; line-height: 1.3; }
   #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
@@ -109,19 +69,14 @@
 </div>
 
 <script>
-window.setMinimized = function (val) {
-  document.body.classList.toggle('minimized', !!val);
-};
-
+window.setMinimized = function (val) { document.body.classList.toggle('minimized', !!val); };
 window.onCalibrated = function () {
-  document.getElementById('status').textContent = 'Доска откалибрована. Считаю ходы...';
-  setTimeout(analyzeFen, 300);
+  document.getElementById('status').textContent = 'Доска откалибрована. Считаю...';
+  setTimeout(analyzeFen, 500);
 };
 
-/* ---------- перетаскивание окна ---------- */
 function attachDrag(el, onTap) {
   let lastX = 0, lastY = 0, moved = false, dragging = false;
-
   el.addEventListener('touchstart', function (e) {
     e.preventDefault(); e.stopPropagation();
     dragging = true; moved = false;
@@ -129,15 +84,13 @@ function attachDrag(el, onTap) {
     lastX = (typeof t.screenX === 'number') ? t.screenX : t.clientX;
     lastY = (typeof t.screenY === 'number') ? t.screenY : t.clientY;
   }, { passive: false });
-
   el.addEventListener('touchmove', function (e) {
     if (!dragging) return;
     e.preventDefault(); e.stopPropagation();
     const t = e.touches[0];
     const nx = (typeof t.screenX === 'number') ? t.screenX : t.clientX;
     const ny = (typeof t.screenY === 'number') ? t.screenY : t.clientY;
-    const dx = nx - lastX;
-    const dy = ny - lastY;
+    const dx = nx - lastX, dy = ny - lastY;
     if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
     if (moved) {
       const dpr = window.devicePixelRatio || 1;
@@ -145,7 +98,6 @@ function attachDrag(el, onTap) {
       lastX = nx; lastY = ny;
     }
   }, { passive: false });
-
   el.addEventListener('touchend', function (e) {
     if (!dragging) return;
     dragging = false;
@@ -155,43 +107,36 @@ function attachDrag(el, onTap) {
 }
 
 attachDrag(document.getElementById('titleArea'));
-attachDrag(document.getElementById('mini'), function () {
-  Android.expandPanel();
-});
+attachDrag(document.getElementById('mini'), function () { Android.expandPanel(); });
 
-/* ---------- ELO / режим ---------- */
 const eloInput = document.getElementById('elo');
 const eloVal = document.getElementById('eloVal');
-eloInput.oninput = function () {
-  eloVal.textContent = this.value;
-  localStorage.setItem('elo', this.value);
-};
+eloInput.oninput = function () { eloVal.textContent = this.value; localStorage.setItem('elo', this.value); };
 eloInput.value = localStorage.getItem('elo') || 2000;
 eloVal.textContent = eloInput.value;
 
 const modeSel = document.getElementById('mode');
 modeSel.value = localStorage.getItem('mode') || 'medium';
-modeSel.onchange = function () {
-  localStorage.setItem('mode', this.value);
-};
+modeSel.onchange = function () { localStorage.setItem('mode', this.value); };
 
-/* ---------- Stockfish ---------- */
 let engine = null;
 let engineReady = false;
 let pending = null;
 
 const ENGINE_URLS = [
   'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
-  'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'
+  'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'
 ];
 
-async function tryLoadFrom(url) {
-  const base = url.slice(0, url.lastIndexOf('/') + 1);
+async function tryLoad(url) {
+  const st = document.getElementById('engineStatus');
+  st.textContent = 'Движок: скачивание...';
   const resp = await fetch(url);
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   const txt = await resp.text();
 
+  st.textContent = 'Движок: запуск...';
+  const base = url.slice(0, url.lastIndexOf('/') + 1);
   const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
   const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
 
@@ -199,44 +144,43 @@ async function tryLoadFrom(url) {
     const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
     d.split('\n').forEach(onLine);
   };
-  worker.onerror = function () { engineReady = false; };
+  worker.onerror = function (e) {
+    st.textContent = 'Ошибка worker: ' + (e.message || '');
+  };
 
   engine = worker;
-
-  // Повторяем uci несколько раз, пока движок инициализируется
   worker.postMessage('uci');
+
   const retry = setInterval(function () {
     if (engineReady) { clearInterval(retry); return; }
     worker.postMessage('uci');
-  }, 600);
-  setTimeout(function () { clearInterval(retry); }, 6000);
+  }, 800);
+  setTimeout(function () { clearInterval(retry); }, 8000);
 
-  await new Promise(function (res) {
+  const ok = await new Promise(function (res) {
     const t = setInterval(function () {
       if (engineReady) { clearInterval(t); res(true); }
     }, 50);
     setTimeout(function () { clearInterval(t); res(false); }, 25000);
   });
 
-  if (!engineReady) throw new Error('timeout');
+  if (!ok) throw new Error('timeout');
   worker.postMessage('setoption name MultiPV value 3');
   worker.postMessage('isready');
-  return true;
 }
 
 async function initEngine() {
   const st = document.getElementById('engineStatus');
   for (let i = 0; i < ENGINE_URLS.length; i++) {
     try {
-      st.textContent = 'Движок: загрузка...';
-      await tryLoadFrom(ENGINE_URLS[i]);
-      st.textContent = 'Движок готов';
+      await tryLoad(ENGINE_URLS[i]);
+      st.textContent = 'Движок готов (Stockfish 10)';
       st.style.color = '#00e676';
       return;
     } catch (e) {
+      console.log('load fail', ENGINE_URLS[i], e);
       engine = null;
       engineReady = false;
-      console.log('Engine load error (' + ENGINE_URLS[i] + '):', e);
     }
   }
   st.textContent = 'Движок не загрузился';
