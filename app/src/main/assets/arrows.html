@@ -20,11 +20,13 @@ let flip = false;
 let calibrating = false;
 let startPoint = null;
 let calibRect = null;
+let toastText = '';
+let toastUntil = 0;
 
 try {
-  const s = localStorage.getItem('boardRect');
+  const s = localStorage.getItem('boardRect_v3');
   if (s) boardRect = JSON.parse(s);
-  flip = localStorage.getItem('flip') === '1';
+  flip = localStorage.getItem('flip_v3') === '1';
 } catch (e) {}
 
 function resize() {
@@ -35,16 +37,23 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+window.showToast = function (txt) {
+  toastText = txt || '';
+  toastUntil = Date.now() + 1600;
+  draw();
+  setTimeout(draw, 1700);
+};
+
 function drawBanner(text) {
   const w = canvas.width;
   ctx.save();
   ctx.fillStyle = 'rgba(0,0,0,0.8)';
-  ctx.fillRect(0, 40, w, 56);
+  ctx.fillRect(0, 40, w, 54);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 18px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, w / 2, 68);
+  ctx.fillText(text, w / 2, 67);
   ctx.restore();
 }
 
@@ -130,6 +139,10 @@ function draw() {
     return;
   }
 
+  if (Date.now() < toastUntil && toastText) {
+    drawBanner(toastText);
+  }
+
   if (!boardRect || !arrows || !arrows.length) return;
 
   const bx = boardRect.x * canvas.width;
@@ -137,7 +150,7 @@ function draw() {
   const bw = boardRect.w * canvas.width;
   const bh = boardRect.h * canvas.height;
   const colors = ['#2ecc71', '#f1c40f', '#e74c3c'];
-  const lw = Math.max(10, bw / 32);
+  const lw = Math.max(9, Math.min(bw, bh) / 30);
 
   arrows.slice(0, 3).forEach(function (mv, i) {
     if (!mv || mv.length < 4) return;
@@ -147,7 +160,6 @@ function draw() {
   });
 }
 
-/* калибровка */
 window.startCalibration = function () {
   calibrating = true;
   startPoint = null;
@@ -193,20 +205,21 @@ document.addEventListener('touchend', function (e) {
       Math.round(calibRect.w), Math.round(calibRect.h),
       window.innerWidth, window.innerHeight
     );
+    showToast('Доска откалибрована');
   } else {
     calibRect = null;
     draw();
   }
 }, { passive: false });
 
-/* вызовы из Kotlin */
 window.setBoardRect = function (nx, ny, nw, nh, flipVal) {
   boardRect = { x: nx, y: ny, w: nw, h: nh };
   if (typeof flipVal === 'boolean') flip = flipVal;
   try {
-    localStorage.setItem('boardRect', JSON.stringify(boardRect));
-    localStorage.setItem('flip', flip ? '1' : '0');
+    localStorage.setItem('boardRect_v3', JSON.stringify(boardRect));
+    localStorage.setItem('flip_v3', flip ? '1' : '0');
   } catch (e) {}
+  showToast('Доска: ' + (flip ? 'чёрные' : 'белые'));
   draw();
 };
 
@@ -218,7 +231,7 @@ window.setArrows = function (jsonStr, flipVal) {
 
 window.setFlip = function (val) {
   flip = !!val;
-  localStorage.setItem('flip', flip ? '1' : '0');
+  try { localStorage.setItem('flip_v3', flip ? '1' : '0'); } catch (e) {}
   draw();
 };
 
