@@ -57,9 +57,9 @@
     <div class="row">
       <span>Режим</span>
       <select id="mode">
-        <option value="sport">Спорт (0.2с)</option>
-        <option value="medium" selected>Средний (0.7с)</option>
-        <option value="deep">Глубокий (1.8с)</option>
+        <option value="sport">Спорт (0.12с)</option>
+        <option value="medium" selected>Средний (0.4с)</option>
+        <option value="deep">Глубокий (1.2с)</option>
       </select>
     </div>
 
@@ -120,9 +120,9 @@ window.setPanelBoardRect = function (nx, ny, nw, nh) {
 
 window.onCalibrated = function () {
   manualCal = false;
-  manualModeUntil = Date.now() + 8000;
+  manualModeUntil = Date.now() + 2000;
   status('Рамка сохранена. Слежу за позицией...');
-  setTimeout(analyzeManual, 400);
+  setTimeout(analyzeManual, 300);
 };
 
 function startManual() {
@@ -202,7 +202,6 @@ engineSel.onchange = function () {
   loadSelectedEngine();
 };
 
-/* ================== A11y статус ================== */
 function refreshA11y() {
   try {
     const on = Android.isA11yEnabled();
@@ -214,7 +213,6 @@ function refreshA11y() {
 setInterval(refreshA11y, 2000);
 refreshA11y();
 
-/* ================== Движки ================== */
 let engine = null;
 let engineReady = false;
 let hasUciElo = false;
@@ -304,7 +302,7 @@ async function loadSelectedEngine() {
       const isFallback = i > 0;
       st.textContent = 'Движок готов (' + (isFallback ? 'SF16 fallback' : cfg.label) + ')';
       st.style.color = '#00e676';
-      if (stableFen && boardRect) setTimeout(analyzeManual, 300);
+      if (stableFen && boardRect) setTimeout(analyzeManual, 250);
       return;
     } catch (e) {
       console.log('load fail', cfg.urls[i], e);
@@ -353,9 +351,9 @@ function applyElo(elo) {
 }
 
 const MODE_CFG = {
-  sport: { ms: 180, label: 'Спорт 0.2с' },
-  medium: { ms: 650, label: 'Средний 0.7с' },
-  deep: { ms: 1800, label: 'Глубокий 1.8с' }
+  sport: { ms: 120, label: 'Спорт 0.12с' },
+  medium: { ms: 400, label: 'Средний 0.4с' },
+  deep: { ms: 1200, label: 'Глубокий 1.2с' }
 };
 
 function startReq(req) {
@@ -371,7 +369,7 @@ function startReq(req) {
       try { engine.postMessage('stop'); } catch (_) {}
       finishReq(req);
     }
-  }, cfg.ms + 2500);
+  }, cfg.ms + 2200);
 }
 
 function finishReq(req) {
@@ -406,7 +404,6 @@ let stableBoardStr = '';
 let lastSeenBoardStr = '';
 let lastSeenTs = 0;
 let pendingBoardStr = '';
-let pendingSince = 0;
 let sideToMove = 'w';
 let lastAnalyzeTs = 0;
 
@@ -416,7 +413,7 @@ async function analyzeFenInternal(fen, manual) {
   const cfg = MODE_CFG[mode] || MODE_CFG.medium;
 
   if (!manual) {
-    if (Date.now() - lastAnalyzeTs < 500) return;
+    if (Date.now() - lastAnalyzeTs < 120) return;
     lastAnalyzeTs = Date.now();
   }
 
@@ -453,7 +450,6 @@ function analyzeManual() {
   }
 }
 
-/* ================== Автоопределение ================== */
 let visionBusy = false;
 let lastDetectTs = 0;
 let templates = null;
@@ -472,7 +468,7 @@ function prepImage(img, W) {
 }
 
 function detectBoardAuto(P) {
-  const cw = 200;
+  const cw = 220;
   const ch = Math.round(cw * P.H / P.W);
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
@@ -548,9 +544,9 @@ function detectBoardAuto(P) {
   if (!best || bestScore < 0.45) return null;
 
   let rx = best.x, ry = best.y, rs = best.size, rScore = bestScore;
-  for (let ds = -4; ds <= 4; ds += 2) {
-    for (let dy = -4; dy <= 4; dy += 2) {
-      for (let dx = -4; dx <= 4; dx += 2) {
+  for (let ds = -3; ds <= 3; ds += 1) {
+    for (let dy = -3; dy <= 3; dy += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
         const ns = rs + ds;
         if (ns < 60) continue;
         const nx = rx + dx, ny = ry + dy;
@@ -825,19 +821,19 @@ window.onAutoFrame = function (b64, force) {
 };
 
 function processAuto(img, force) {
-  const P = prepImage(img, 360);
+  const P = prepImage(img, 420);
   const now = Date.now();
 
-  if (force || !boardRect || now - lastDetectTs > 4000) {
+  if (force || !boardRect || now - lastDetectTs > 1200) {
     if (!(now < manualModeUntil && boardRect)) {
       const det = detectBoardAuto(P);
       if (det) {
         lastDetectTs = now;
         const changed = !boardRect ||
-          Math.abs(det.x - boardRect.x) > 0.015 ||
-          Math.abs(det.y - boardRect.y) > 0.015 ||
-          Math.abs(det.w - boardRect.w) > 0.015 ||
-          Math.abs(det.h - boardRect.h) > 0.015;
+          Math.abs(det.x - boardRect.x) > 0.012 ||
+          Math.abs(det.y - boardRect.y) > 0.012 ||
+          Math.abs(det.w - boardRect.w) > 0.012 ||
+          Math.abs(det.h - boardRect.h) > 0.012;
         if (changed) {
           boardRect = det;
           try { localStorage.setItem('boardRect_v3', JSON.stringify(det)); } catch (e) {}
@@ -875,7 +871,7 @@ function processAuto(img, force) {
     lastSeenTs = now;
     return;
   }
-  if (now - lastSeenTs < 300) return;
+  if (now - lastSeenTs < 120) return;
 
   if (rec.boardStr === stableBoardStr) return;
 
@@ -901,10 +897,9 @@ function processAuto(img, force) {
   analyzeFenInternal(stableFen, false);
 }
 
-/* старт */
 loadSelectedEngine();
 if (autoVisionChk.checked) {
-  setTimeout(function () { Android.autoCalibrate(); }, 400);
+  setTimeout(function () { Android.autoCalibrate(); }, 300);
 }
 </script>
 </body>
