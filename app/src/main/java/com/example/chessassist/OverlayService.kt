@@ -2,16 +2,19 @@ package com.example.chessassist
 
 import android.app.*
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.*
 import android.os.*
+import android.util.Base64
 import android.view.Gravity
 import android.view.WindowManager
 import android.webkit.*
 import androidx.core.app.NotificationCompat
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 class OverlayService : Service() {
@@ -25,6 +28,7 @@ class OverlayService : Service() {
     private var ir: ImageReader? = null
     private var minimized = false
     private var savedScript: String? = null
+    private var lastFrame: Bitmap? = null
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -101,8 +105,8 @@ class OverlayService : Service() {
         val d = resources.displayMetrics.density
         val sw = resources.displayMetrics.widthPixels
         pParams = WindowManager.LayoutParams(
-            minOf((310 * d).toInt(), sw - (24 * d).toInt()),
-            (460 * d).toInt(),
+            minOf((320 * d).toInt(), sw - (24 * d).toInt()),
+            (520 * d).toInt(),
             type(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -129,13 +133,27 @@ class OverlayService : Service() {
 
     private fun capture() {
         val m = resources.displayMetrics
-        val w = maxOf(1, m.widthPixels / 4)
-        val hh = maxOf(1, m.heightPixels / 4)
-        ir = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 1)
+        val w = maxOf(1, m.widthPixels / 3)
+        val hh = maxOf(1, m.heightPixels / 3)
+        ir = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2)
         vd = mp?.createVirtualDisplay("ScreenCapture", w, hh, m.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir?.surface, null, null)
+
         ir?.setOnImageAvailableListener({ r ->
-            try { r.acquireLatestImage()?.close() } catch (_: Exception) {}
+            val image = try { r.acquireLatestImage() } catch (_: Exception) { null } ?: return@setOnImageAvailableListener
+            try {
+                val planes = image.planes
+                val buffer = planes[0].buffer
+                val ps = planes[0].pixelStride
+                val rs = planes[0].rowStride
+                val pad = rs - ps * w
+                var bmp = Bitmap.createBitmap(w + pad / ps, hh, Bitmap.Config.ARGB_8888)
+                bmp.copyPixelsFromBuffer(buffer)
+                if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
+                lastFrame?.recycle()
+                lastFrame = bmp
+            } catch (_: Exception) {}
+            image.close()
         }, null)
     }
 
@@ -154,8 +172,8 @@ class OverlayService : Service() {
         minimized = false
         val d = resources.displayMetrics.density
         val sw = resources.displayMetrics.widthPixels
-        pParams.width = minOf((310 * d).toInt(), sw - (24 * d).toInt())
-        pParams.height = (460 * d).toInt()
+        pParams.width = minOf((320 * d).toInt(), sw - (24 * d).toInt())
+        pParams.height = (520 * d).toInt()
         wm.updateViewLayout(panel, pParams)
         panel.evaluateJavascript("setMinimized(false)", null)
     }
@@ -171,12 +189,31 @@ class OverlayService : Service() {
         if (w <= 50 || hh <= 50 || vw <= 0 || vh <= 0) return
         aParams.flags = aParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         wm.updateViewLayout(arrows, aParams)
-        val script = String.format(Locale.US, "setBoardRect(%.5f,%.5f,%.5f,%.5f)",
-            x.toFloat() / vw, y.toFloat() / vh, w.toFloat() / vw, hh.toFloat() / vh)
+        val nx = x.toFloat() / vw
+        val ny = y.toFloat() / vh
+        val nw = w.toFloat() / vw
+        val nh = hh.toFloat() / vh
+        val script = String.format(Locale.US, "setBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh)
         savedScript = script
         arrows.evaluateJavascript(script, null)
         expand()
         panel.evaluateJavascript("onCalibrated && onCalibrated()", null)
+    }
+
+    private fun sendFrameToPanel() {
+        val bmp = lastFrame
+        if (bmp == null) {
+            panel.evaluateJavascript("onAutoDetectFailed('Кадр ещё не готов — подожди секунду')", null)
+            return
+        }
+        try {
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            panel.evaluateJavascript("runAutoDetect('$b64')", null)
+        } catch (e: Exception) {
+            panel.evaluateJavascript("onAutoDetectFailed('${e.message}')", null)
+        }
     }
 
     inner class Bridge {
@@ -199,6 +236,20 @@ class OverlayService : Service() {
         @JavascriptInterface fun clearArrows() {
             h.post { arrows.evaluateJavascript("clearArrows()", null) }
         }
+        @JavascriptInterface fun setFlip(flip: Boolean) {
+            h.post { arrows.evaluateJavascript("setFlip($flip)", null) }
+        }
+        @JavascriptInterface fun autoCalibrate() {
+            h.post { sendFrameToPanel() }
+        }
+        @JavascriptInterface fun applyBoardRect(x: Float, y: Float, w: Float, hh: Float, flip: Boolean) {
+            h.post {
+                val script = String.format(Locale.US,
+                    "setBoardRect(%.5f,%.5f,%.5f,%.5f,%s)", x, y, w, hh, if (flip) "true" else "false")
+                savedScript = script
+                arrows.evaluateJavascript(script, null)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -206,6 +257,7 @@ class OverlayService : Service() {
         mp?.stop()
         vd?.release()
         ir?.close()
+        lastFrame?.recycle()
         if (::arrows.isInitialized) wm.removeView(arrows)
         if (::panel.isInitialized) wm.removeView(panel)
     }
