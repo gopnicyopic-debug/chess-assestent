@@ -79,7 +79,7 @@
       <button class="ghost" style="flex:1" onclick="Android.clearArrows()">Стрелки ✕</button>
     </div>
 
-    <div id="status">Авто-распознавание включено. Сверни панель (—), чтобы видеть стрелки.</div>
+    <div id="status">Авто-распознавание: ищу доску...</div>
   </div>
 </div>
 
@@ -89,7 +89,7 @@ window.setMinimized = function (val) { document.body.classList.toggle('minimized
 let calibrated = false;
 window.onCalibrated = function () {
   calibrated = true;
-  document.getElementById('status').textContent = 'Доска откалибрована. Считаю...';
+  document.getElementById('status').textContent = 'Рамка сохранена. Считаю...';
   setTimeout(function(){ analyzeFen(true); }, 300);
 };
 
@@ -146,7 +146,6 @@ flipChk.onchange = function () {
   localStorage.setItem('flip', this.checked ? '1' : '0');
   Android.setFlip(this.checked);
   lastAutoFen = '';
-  if (autoVisionChk.checked) Android.startVision();
 };
 
 const autoVisionChk = document.getElementById('autoVision');
@@ -234,7 +233,6 @@ async function tryLoad(url, timeoutMs) {
   if (!ok) throw new Error('timeout');
   worker.postMessage('setoption name MultiPV value 3');
   worker.postMessage('isready');
-  return url;
 }
 
 async function loadSelectedEngine() {
@@ -249,11 +247,11 @@ async function loadSelectedEngine() {
 
   for (let i = 0; i < cfg.urls.length; i++) {
     try {
-      const loadedUrl = await tryLoad(cfg.urls[i], cfg.timeout);
+      await tryLoad(cfg.urls[i], cfg.timeout);
       const isFallback = i > 0;
       st.textContent = 'Движок готов (' + (isFallback ? 'SF16 fallback' : cfg.label) + ')';
       st.style.color = '#00e676';
-      if (calibrated) setTimeout(function(){ analyzeFen(false); }, 300);
+      if (calibrated || boardRect) setTimeout(function(){ analyzeFen(true); }, 300);
       return;
     } catch (e) {
       console.log('load fail', cfg.urls[i], e);
@@ -377,10 +375,9 @@ let visionBusy = false;
 let lastAutoFen = '';
 let lastAutoTs = 0;
 let boardRect = null;
-try {
-  const s = localStorage.getItem('boardRect');
-  if (s) boardRect = JSON.parse(s);
-} catch (e) {}
+let lastBoardStr = '';
+let sideToMove = 'w';
+let lastDetectTs = 0;
 
 function prepImage(img) {
   const W = 440;
@@ -393,51 +390,64 @@ function prepImage(img) {
 }
 
 function detectBoardAuto(P) {
-  const cw = 280;
+  const cw = 240;
   const ch = Math.round(cw * P.H / P.W);
+  const tmp = document.createElement('canvas');
+  tmp.width = P.W; tmp.height = P.H;
+  tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(P.data), P.W, P.H), 0, 0);
+
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const cx = c.getContext('2d');
-  // перерисовываем из P через temp
-  const tmp = document.createElement('canvas');
-  tmp.width = P.W; tmp.height = P.H;
-  const tctx = tmp.getContext('2d');
-  tctx.putImageData(new ImageData(new Uint8ClampedArray(P.data), P.W, P.H), 0, 0);
   cx.drawImage(tmp, 0, 0, cw, ch);
   const d = cx.getImageData(0, 0, cw, ch).data;
+
   const lum = function (x, y) {
     const i = (y * cw + x) * 4;
     return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   };
+
   const minSide = Math.min(cw, ch);
   let best = null, bestScore = 0;
 
-  for (let sz = 0.45; sz <= 0.95; sz += 0.05) {
+  for (let sz = 0.55; sz <= 0.98; sz += 0.035) {
     const size = Math.round(minSide * sz);
-    if (size < 60) continue;
+    if (size < 70) continue;
     const cs = size / 8;
     const step = Math.max(4, Math.round(cs / 3));
+
     for (let y0 = 0; y0 <= ch - size; y0 += step) {
       for (let x0 = 0; x0 <= cw - size; x0 += step) {
-        const vals = [];
+        const vals = new Array(64);
+        let evenSum = 0, oddSum = 0, evenN = 0, oddN = 0;
         for (let r = 0; r < 8; r++) {
           for (let cc = 0; cc < 8; cc++) {
             const px = Math.round(x0 + (cc + 0.5) * cs);
             const py = Math.round(y0 + (r + 0.5) * cs);
-            vals.push(lum(px, py));
+            const v = lum(px, py);
+            vals[r * 8 + cc] = v;
+            if ((r + cc) % 2 === 0) { evenSum += v; evenN++; } else { oddSum += v; oddN++; }
           }
         }
-        let adj = 0, tot = 0;
+        const evenMean = evenSum / evenN;
+        const oddMean = oddSum / oddN;
+        const diff = Math.abs(evenMean - oddMean) / 255;
+        if (diff < 0.08) continue;
+
+        const mid = (evenMean + oddMean) / 2;
+        let correct = 0;
         for (let r = 0; r < 8; r++) {
           for (let cc = 0; cc < 8; cc++) {
             const i = r * 8 + cc;
-            if (cc < 7) { tot++; if (Math.abs(vals[i] - vals[i + 1]) > 10) adj++; }
-            if (r < 7) { tot++; if (Math.abs(vals[i] - vals[i + 8]) > 10) adj++; }
+            const expectEven = ((r + cc) % 2 === 0) ? (evenMean > oddMean) : (oddMean > evenMean);
+            const isHigh = vals[i] > mid;
+            if (isHigh === expectEven) correct++;
           }
         }
-        const sorted = vals.slice().sort(function (a, b) { return a - b; });
-        const contrast = (sorted[63] - sorted[0]) / 255;
-        const score = (adj / tot) * (0.5 + 0.5 * contrast);
+        const correctFrac = correct / 64;
+        if (correctFrac < 0.75) continue;
+
+        const score = correctFrac * (0.4 + diff);
         if (score > bestScore) {
           bestScore = score;
           best = { x: x0, y: y0, size: size };
@@ -445,7 +455,8 @@ function detectBoardAuto(P) {
       }
     }
   }
-  if (!best || bestScore < 0.25) return null;
+
+  if (!best || bestScore < 0.55) return null;
   return {
     x: best.x / cw,
     y: best.y / ch,
@@ -575,8 +586,8 @@ function detectPlayerColor(P, rect) {
       if (cell.color === 'w') whiteBottom++; else blackBottom++;
     }
   }
-  if (blackBottom > whiteBottom) return true;
-  if (whiteBottom > blackBottom) return false;
+  if (whiteBottom > blackBottom) return true;
+  if (blackBottom > whiteBottom) return false;
   return false;
 }
 
@@ -608,8 +619,12 @@ function recognizeFen(P, rect, flip) {
   };
   if (count('K') !== 1 || count('k') !== 1) return null;
 
-  const turn = flip ? 'b' : 'w';
-  const fen = board + ' ' + turn + ' - - 0 1';
+  if (lastBoardStr && board !== lastBoardStr) {
+    sideToMove = sideToMove === 'w' ? 'b' : 'w';
+  }
+  lastBoardStr = board;
+
+  const fen = board + ' ' + sideToMove + ' - - 0 1';
   try { new Chess(fen); return fen; } catch (e) { return null; }
 }
 
@@ -620,22 +635,33 @@ window.onAutoFrame = function (b64, force) {
   img.onload = function () {
     try {
       const P = prepImage(img);
-      if (force || !boardRect) {
+
+      const needDetect = force || !boardRect || (Date.now() - lastDetectTs > 3800);
+      if (needDetect) {
         const det = detectBoardAuto(P);
         if (det) {
-          boardRect = det;
-          const fl = detectPlayerColor(P, det);
-          flipChk.checked = fl;
-          localStorage.setItem('flip', fl ? '1' : '0');
-          Android.applyBoardRect(det.x, det.y, det.w, det.h, fl);
-          document.getElementById('status').textContent = 'Доска найдена: ' + (fl ? 'чёрные' : 'белые') + '. Слежу за позицией...';
+          lastDetectTs = Date.now();
+          const changed = !boardRect ||
+            Math.abs(det.x - boardRect.x) > 0.03 ||
+            Math.abs(det.y - boardRect.y) > 0.03 ||
+            Math.abs(det.w - boardRect.w) > 0.03 ||
+            Math.abs(det.h - boardRect.h) > 0.03;
+          if (changed) {
+            boardRect = det;
+            const fl = detectPlayerColor(P, det);
+            flipChk.checked = fl;
+            localStorage.setItem('flip', fl ? '1' : '0');
+            Android.applyBoardRect(det.x, det.y, det.w, det.h, fl);
+            document.getElementById('status').textContent = 'Доска найдена: ' + (fl ? 'чёрные' : 'белые') + '. Слежу...';
+          }
         }
       }
+
       if (boardRect) {
         const fen = recognizeFen(P, boardRect, flipChk.checked);
         if (fen) {
           const now = Date.now();
-          if (fen !== lastAutoFen && now - lastAutoTs > 900) {
+          if (fen !== lastAutoFen && now - lastAutoTs > 600) {
             lastAutoFen = fen;
             lastAutoTs = now;
             document.getElementById('fen').value = fen;
@@ -653,9 +679,11 @@ window.onAutoFrame = function (b64, force) {
   img.src = 'data:image/jpeg;base64,' + b64;
 };
 
-/* старт */
+/* старт: сразу включаем авто-режим и запускаем детект */
 loadSelectedEngine();
-if (autoVisionChk.checked) Android.startVision();
+Android.startVision();
+setTimeout(function(){ Android.autoCalibrate(); }, 400);
+setInterval(function(){ if (autoVisionChk.checked) Android.autoCalibrate(); }, 3500);
 </script>
 </body>
 </html>
