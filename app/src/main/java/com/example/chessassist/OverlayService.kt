@@ -36,6 +36,8 @@ class OverlayService : Service() {
     private var waitingClean = false
     private var cleanForce = false
     private var hideAt = 0L
+    private var firstPanelLoad = true
+    private var mpCallback: MediaProjection.Callback? = null
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -50,25 +52,22 @@ class OverlayService : Service() {
         if (data != null) {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mp = mgr.getMediaProjection(rc, data)
-            mp?.registerCallback(object : MediaProjection.Callback() {
+            mpCallback = object : MediaProjection.Callback() {
                 override fun onStop() { stopSelf() }
-            }, null)
+            }
+            mp?.registerCallback(mpCallback, null)
         }
         makeArrows()
         makePanel()
         capture()
-        h.postDelayed({
-            if (!minimized) minimize()
-            streaming = true
-            forceFrame = true
-        }, 1200)
         return START_STICKY
     }
 
     private fun type(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else WindowManager.LayoutParams.TYPE_PHONE
+        else
+            WindowManager.LayoutParams.TYPE_PHONE
 
     private fun notif(): Notification {
         val ch = "chess_assist"
@@ -130,7 +129,19 @@ class OverlayService : Service() {
         }
 
         panel = WebView(this).apply {
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (firstPanelLoad) {
+                        firstPanelLoad = false
+                        h.postDelayed({
+                            if (!minimized) minimize()
+                            streaming = true
+                            forceFrame = true
+                        }, 450)
+                    }
+                }
+            }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccessFromFileURLs = true
@@ -148,21 +159,25 @@ class OverlayService : Service() {
         val w = maxOf(1, m.widthPixels / 3)
         val hh = maxOf(1, m.heightPixels / 3)
         ir = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2)
-        vd = mp?.createVirtualDisplay("ScreenCapture", w, hh, m.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir?.surface, null, null)
+        vd = mp?.createVirtualDisplay(
+            "ScreenCapture", w, hh, m.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            ir?.surface, null, null
+        )
 
         ir?.setOnImageAvailableListener({ r ->
             val image = try { r.acquireLatestImage() } catch (_: Exception) { null }
             if (image == null) return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
-                if (streaming && !minimized) {
+                // Снимаем только когда панель свёрнута (иначе панель закроет доску)
+                if (streaming && minimized) {
                     if (!waitingClean && (now - lastPush > 700 || forceFrame)) {
                         val f = forceFrame
                         forceFrame = false
                         requestCleanFrame(f)
                     }
-                    if (waitingClean && now - hideAt > 30) {
+                    if (waitingClean && now - hideAt > 90) {
                         waitingClean = false
                         lastPush = now
                         val f = cleanForce
@@ -178,7 +193,7 @@ class OverlayService : Service() {
                         lastFrame?.recycle()
                         lastFrame = bmp
                         pushFrame(bmp, f)
-                        h.post { arrows.visibility = View.VISIBLE }
+                        h.post { if (::arrows.isInitialized) arrows.visibility = View.VISIBLE }
                     }
                 }
             } catch (_: Exception) {
@@ -196,36 +211,47 @@ class OverlayService : Service() {
         waitingClean = true
         cleanForce = force
         hideAt = System.currentTimeMillis()
-        h.post { arrows.visibility = View.INVISIBLE }
+        h.post { if (::arrows.isInitialized) arrows.visibility = View.INVISIBLE }
         h.postDelayed({
             if (waitingClean) {
                 waitingClean = false
                 cleanForce = false
-                h.post { arrows.visibility = View.VISIBLE }
+                h.post { if (::arrows.isInitialized) arrows.visibility = View.VISIBLE }
             }
-        }, 500)
+        }, 600)
     }
 
     private fun pushFrame(bmp: Bitmap, force: Boolean) {
+        if (!::panel.isInitialized) return
         try {
             val baos = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.JPEG, 60, baos)
             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            panel.evaluateJavascript("onAutoFrame('$b64', $force)", null)
+            panel.post {
+                if (::panel.isInitialized) {
+                    panel.evaluateJavascript("onAutoFrame('$b64', $force)", null)
+                }
+            }
         } catch (_: Exception) {}
     }
 
     private fun minimize() {
+        if (!::panel.isInitialized) return
         if (minimized) return
         minimized = true
         val d = resources.displayMetrics.density
         pParams.width = (64 * d).toInt()
         pParams.height = (64 * d).toInt()
         wm.updateViewLayout(panel, pParams)
-        panel.evaluateJavascript("setMinimized(true)", null)
+        panel.post {
+            if (::panel.isInitialized) {
+                panel.evaluateJavascript("setMinimized(true)", null)
+            }
+        }
     }
 
     private fun expand() {
+        if (!::panel.isInitialized) return
         if (!minimized) return
         minimized = false
         val d = resources.displayMetrics.density
@@ -233,7 +259,11 @@ class OverlayService : Service() {
         pParams.width = minOf((320 * d).toInt(), sw - (24 * d).toInt())
         pParams.height = (560 * d).toInt()
         wm.updateViewLayout(panel, pParams)
-        panel.evaluateJavascript("setMinimized(false)", null)
+        panel.post {
+            if (::panel.isInitialized) {
+                panel.evaluateJavascript("setMinimized(false)", null)
+            }
+        }
     }
 
     private fun startCal() {
@@ -255,8 +285,10 @@ class OverlayService : Service() {
         val script = String.format(Locale.US, "setBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh)
         savedScript = script
         arrows.evaluateJavascript(script, null)
-        panel.evaluateJavascript(String.format(Locale.US,
-            "setPanelBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh), null)
+        panel.evaluateJavascript(
+            String.format(Locale.US, "setPanelBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh),
+            null
+        )
         panel.evaluateJavascript("onCalibrated && onCalibrated()", null)
         streaming = true
         forceFrame = true
@@ -264,9 +296,15 @@ class OverlayService : Service() {
 
     inner class Bridge {
         @JavascriptInterface fun closeOverlay() { h.post { stopSelf() } }
+
         @JavascriptInterface fun movePanel(dx: Int, dy: Int) {
-            h.post { pParams.x += dx; pParams.y += dy; wm.updateViewLayout(panel, pParams) }
+            h.post {
+                pParams.x += dx
+                pParams.y += dy
+                wm.updateViewLayout(panel, pParams)
+            }
         }
+
         @JavascriptInterface fun minimizePanel() {
             h.post {
                 minimize()
@@ -274,41 +312,53 @@ class OverlayService : Service() {
                 forceFrame = true
             }
         }
+
         @JavascriptInterface fun expandPanel() {
             h.post {
                 expand()
                 streaming = false
             }
         }
+
         @JavascriptInterface fun startCalibration() { h.post { startCal() } }
+
         @JavascriptInterface fun finishCalibration(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
             h.post { finishCal(x, y, w, hh, vw, vh) }
         }
+
         @JavascriptInterface fun sendArrows(json: String, flip: Boolean) {
             h.post {
+                if (!::arrows.isInitialized) return@post
                 val s = json.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
                 arrows.evaluateJavascript("setArrows('$s', $flip)", null)
             }
         }
+
         @JavascriptInterface fun clearArrows() {
-            h.post { arrows.evaluateJavascript("clearArrows()", null) }
+            h.post { if (::arrows.isInitialized) arrows.evaluateJavascript("clearArrows()", null) }
         }
+
         @JavascriptInterface fun setFlip(flip: Boolean) {
-            h.post { arrows.evaluateJavascript("setFlip($flip)", null) }
+            h.post { if (::arrows.isInitialized) arrows.evaluateJavascript("setFlip($flip)", null) }
         }
+
         @JavascriptInterface fun showToast(msg: String) {
             h.post {
+                if (!::arrows.isInitialized) return@post
                 val s = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
                 arrows.evaluateJavascript("showToast('$s')", null)
             }
         }
+
         @JavascriptInterface fun startVision() {
             h.post {
                 streaming = true
                 forceFrame = true
             }
         }
+
         @JavascriptInterface fun stopVision() { h.post { streaming = false } }
+
         @JavascriptInterface fun autoCalibrate() {
             h.post {
                 minimize()
@@ -316,11 +366,15 @@ class OverlayService : Service() {
                 forceFrame = true
             }
         }
+
         @JavascriptInterface fun applyBoardRect(x: Float, y: Float, w: Float, hh: Float, flip: Boolean) {
             h.post {
-                val script = String.format(Locale.US,
+                if (!::arrows.isInitialized) return@post
+                val script = String.format(
+                    Locale.US,
                     "setBoardRect(%.5f,%.5f,%.5f,%.5f,%s)",
-                    x, y, w, hh, if (flip) "true" else "false")
+                    x, y, w, hh, if (flip) "true" else "false"
+                )
                 savedScript = script
                 arrows.evaluateJavascript(script, null)
             }
@@ -329,6 +383,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try { mpCallback?.let { mp?.unregisterCallback(it) } } catch (_: Exception) {}
         mp?.stop()
         vd?.release()
         ir?.close()
