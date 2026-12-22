@@ -10,31 +10,66 @@
   #overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
 
   #menu {
-    position: absolute; bottom: 160px; right: 16px; width: 300px;
-    background: #1a1a2e; border-radius: 20px; padding: 16px;
+    position: absolute; top: 70px; left: 16px; width: 300px;
+    background: #1a1a2e; border-radius: 20px; padding: 0 14px 14px 14px;
     color: #fff; pointer-events: auto; z-index: 20;
     display: none; flex-direction: column; gap: 10px;
     border: 1px solid #4a00e0; box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    box-sizing: border-box;
   }
-  .title { font-weight: bold; font-size: 14px; color: #8e2de2; text-align: center; }
+
+  #dragBar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 0 -14px; padding: 10px 10px 10px 14px;
+    background: #241b44; border-radius: 20px 20px 0 0;
+    touch-action: none; user-select: none; cursor: move;
+  }
+  .title { font-weight: bold; font-size: 14px; color: #b9a8ff; }
+  .winbtn {
+    width: 32px; height: 32px; margin-left: 6px;
+    border: none; border-radius: 10px; background: #3a2a70; color: #fff;
+    font-size: 16px; font-weight: bold; line-height: 1;
+  }
+
   .row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; gap: 8px; }
-  input[type=range] { width: 100%; }
-  input[type=text] { width: 100%; box-sizing: border-box; padding: 6px; border-radius: 8px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px; }
-  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 4px; font-size: 12px; }
-  button { padding: 10px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 14px; }
+  input[type=range] { width: 150px; }
+  input[type=text] {
+    width: 100%; box-sizing: border-box; padding: 7px;
+    border-radius: 8px; border: 1px solid #4a00e0;
+    background: #2b2b45; color: #fff; font-size: 11px;
+  }
+  select {
+    background: #2b2b45; color: #fff; border: 1px solid #4a00e0;
+    border-radius: 8px; padding: 4px; font-size: 12px;
+  }
+  button {
+    padding: 10px; background: #7055e6; color: #fff; border: none;
+    border-radius: 10px; font-weight: bold; font-size: 14px;
+  }
   button.red { background: #e94560; }
-  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 14px; }
+  button.ghost { background: #2b2b45; }
+  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 28px; line-height: 1.3; }
+  #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
+  #frameStatus { font-size: 10px; color: #888; text-align: center; }
 </style>
 </head>
 <body>
   <canvas id="overlay"></canvas>
 
   <div id="menu">
-    <div class="title">CHESS ASSIST</div>
+    <div id="dragBar">
+      <span class="title">♞ CHESS ASSIST</span>
+      <div>
+        <button class="winbtn" onclick="Android.closeMenu()">—</button>
+        <button class="winbtn" onclick="Android.closeOverlay()">✕</button>
+      </div>
+    </div>
+
+    <div id="engineStatus">Движок: загрузка...</div>
 
     <div class="row">
       <span>ELO: <b id="elo-val">2000</b></span>
-      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:150px">
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000">
     </div>
 
     <div class="row">
@@ -52,12 +87,15 @@
 
     <button onclick="startCalibration()">Калибровать доску</button>
 
-    <input type="text" id="fen" placeholder="FEN позиции (для теста)" />
-    <button onclick="analyzeInputFen()">Анализ FEN</button>
+    <input type="text" id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
 
-    <div id="status">Загрузка движка...</div>
+    <div class="row">
+      <button style="flex:2" onclick="analyzeInputFen()">Анализ FEN</button>
+      <button class="ghost" style="flex:1" onclick="clearArrows()">Стрелки ✕</button>
+    </div>
 
-    <button onclick="Android.closeMenu()">Продолжить игру</button>
+    <div id="status">Откалибруй доску, затем нажми «Анализ FEN»</div>
+    <div id="frameStatus">Кадров: 0</div>
     <button class="red" onclick="Android.closeOverlay()">Закрыть ассистента</button>
   </div>
 
@@ -67,31 +105,106 @@ const canvas = document.getElementById('overlay');
 const ctx = canvas.getContext('2d');
 let frameCount = 0;
 
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  drawAll();
+}
 window.addEventListener('resize', resize);
 resize();
 
-/* ---------- меню ---------- */
-window.openMenu = function () { document.getElementById('menu').style.display = 'flex'; };
-window.closeMenu = function () { document.getElementById('menu').style.display = 'none'; };
+/* ---------- меню (открытие / закрытие из Kotlin) ---------- */
+window.openMenu = function () {
+  document.getElementById('menu').style.display = 'flex';
+};
+window.closeMenu = function () {
+  document.getElementById('menu').style.display = 'none';
+};
+
+/* ---------- перетаскивание окна меню ---------- */
+(function makeDraggable() {
+  const menu = document.getElementById('menu');
+  const bar = document.getElementById('dragBar');
+  let startX = 0, startY = 0, origLeft = 0, origTop = 0, dragging = false;
+
+  function getPos(e) {
+    const t = e.touches && e.touches[0] ? e.touches[0] : e;
+    return { x: t.clientX, y: t.clientY };
+  }
+
+  function start(e) {
+    if (e.target.closest && e.target.closest('.winbtn')) return;
+    dragging = true;
+    const p = getPos(e);
+    startX = p.x; startY = p.y;
+    const rect = menu.getBoundingClientRect();
+    origLeft = rect.left;
+    origTop = rect.top;
+    menu.style.left = origLeft + 'px';
+    menu.style.top = origTop + 'px';
+    e.preventDefault();
+  }
+
+  function move(e) {
+    if (!dragging) return;
+    const p = getPos(e);
+    let nl = origLeft + (p.x - startX);
+    let nt = origTop + (p.y - startY);
+    nl = Math.max(0, Math.min(window.innerWidth - 80, nl));
+    nt = Math.max(0, Math.min(window.innerHeight - 80, nt));
+    menu.style.left = nl + 'px';
+    menu.style.top = nt + 'px';
+    e.preventDefault();
+  }
+
+  function end(e) {
+    if (!dragging) return;
+    dragging = false;
+    e.preventDefault();
+  }
+
+  bar.addEventListener('touchstart', start, { passive: false });
+  bar.addEventListener('touchmove', move, { passive: false });
+  bar.addEventListener('touchend', end, { passive: false });
+
+  bar.addEventListener('mousedown', start);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', end);
+})();
 
 /* ---------- калибровка доски ---------- */
 let calibrating = false;
 let calibStart = null;
 let calibRect = null;
-let boardRect = null;
+let boardRect = null; // нормализованные координаты {x,y,w,h} от 0 до 1
 
 try {
   const saved = localStorage.getItem('boardRect');
-  if (saved) boardRect = JSON.parse(saved);
+  if (saved) {
+    boardRect = JSON.parse(saved);
+    // если старые пиксельные координаты — переведём в нормализованные
+    if (boardRect.w > 1.5) {
+      boardRect = {
+        x: boardRect.x / window.innerWidth,
+        y: boardRect.y / window.innerHeight,
+        w: boardRect.w / window.innerWidth,
+        h: boardRect.h / window.innerHeight
+      };
+      localStorage.setItem('boardRect', JSON.stringify(boardRect));
+    }
+  }
 } catch (e) {}
 
-function drawCalibRect(r, color) {
+function drawBanner(text) {
+  const w = canvas.width;
   ctx.save();
-  ctx.strokeStyle = color || '#ffd60a';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([12, 8]);
-  ctx.strokeRect(r.x, r.y, r.w, r.h);
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(0, 40, w, 56);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, 68);
   ctx.restore();
 }
 
@@ -99,25 +212,28 @@ function startCalibration() {
   calibrating = true;
   calibStart = null;
   calibRect = null;
+  document.getElementById('menu').style.display = 'none';
   canvas.style.pointerEvents = 'auto';
-  document.getElementById('status').textContent = 'Обведи доску пальцем (прямоугольник 8×8)';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBanner('Обведи доску пальцем (прямоугольник 8×8)');
 }
 
-function touchPos(e) {
+function getTouchPos(e) {
   const t = e.touches && e.touches[0] ? e.touches[0] : e;
   return { x: t.clientX, y: t.clientY };
 }
 
-canvas.addEventListener('touchstart', function (e) {
+function onCalibStart(e) {
   if (!calibrating) return;
   e.preventDefault();
-  calibStart = touchPos(e);
-}, { passive: false });
+  calibStart = getTouchPos(e);
+  calibRect = null;
+}
 
-canvas.addEventListener('touchmove', function (e) {
+function onCalibMove(e) {
   if (!calibrating || !calibStart) return;
   e.preventDefault();
-  const p = touchPos(e);
+  const p = getTouchPos(e);
   calibRect = {
     x: Math.min(calibStart.x, p.x),
     y: Math.min(calibStart.y, p.y),
@@ -125,73 +241,132 @@ canvas.addEventListener('touchmove', function (e) {
     h: Math.abs(p.y - calibStart.y)
   };
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawCalibRect(calibRect);
-}, { passive: false });
+  drawBanner('Отпусти палец, чтобы сохранить доску');
+  ctx.save();
+  ctx.strokeStyle = '#ffd60a';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 8]);
+  ctx.strokeRect(calibRect.x, calibRect.y, calibRect.w, calibRect.h);
+  ctx.restore();
+}
 
-canvas.addEventListener('touchend', function (e) {
+function onCalibEnd(e) {
   if (!calibrating || !calibRect) return;
   e.preventDefault();
-  if (calibRect.w < 120 || calibRect.h < 120) {
-    document.getElementById('status').textContent = 'Слишком маленький прямоугольник. Попробуй ещё раз.';
+
+  if (calibRect.w < 100 || calibRect.h < 100) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBanner('Слишком маленький прямоугольник. Попробуй ещё раз.');
+    calibStart = null;
+    calibRect = null;
     return;
   }
-  calibrating = false;
-  boardRect = calibRect;
+
+  boardRect = {
+    x: calibRect.x / window.innerWidth,
+    y: calibRect.y / window.innerHeight,
+    w: calibRect.w / window.innerWidth,
+    h: calibRect.h / window.innerHeight
+  };
   localStorage.setItem('boardRect', JSON.stringify(boardRect));
+
+  calibrating = false;
   canvas.style.pointerEvents = 'none';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  document.getElementById('status').textContent = 'Доска откалибрована';
-}, { passive: false });
 
-/* ---------- координаты клеток ---------- */
+  document.getElementById('menu').style.display = 'flex';
+  document.getElementById('status').textContent = 'Доска откалибрована! Считаю ходы...';
+
+  // Сразу запускаем анализ, чтобы сразу увидеть стрелки
+  analyzeInputFen();
+}
+
+canvas.addEventListener('touchstart', onCalibStart, { passive: false });
+canvas.addEventListener('touchmove', onCalibMove, { passive: false });
+canvas.addEventListener('touchend', onCalibEnd, { passive: false });
+
+canvas.addEventListener('mousedown', onCalibStart);
+canvas.addEventListener('mousemove', function (e) {
+  if (calibrating && calibStart && !e.touches) onCalibMove(e);
+});
+canvas.addEventListener('mouseup', onCalibEnd);
+
+/* ---------- рисование стрелок ---------- */
+let arrows = [];
+
 function sqCenter(sq) {
+  const bx = boardRect.x * canvas.width;
+  const by = boardRect.y * canvas.height;
+  const bw = boardRect.w * canvas.width;
+  const bh = boardRect.h * canvas.height;
+
   const file = sq.charCodeAt(0) - 97;
   const rank = parseInt(sq[1], 10) - 1;
   const flip = document.getElementById('flip').checked;
   const col = flip ? 7 - file : file;
   const row = flip ? rank : 7 - rank;
+
   return [
-    boardRect.x + (col + 0.5) * boardRect.w / 8,
-    boardRect.y + (row + 0.5) * boardRect.h / 8
+    bx + (col + 0.5) * bw / 8,
+    by + (row + 0.5) * bh / 8
   ];
 }
 
-function drawArrow(from, to, color) {
-  if (!boardRect) return;
-  const [x1, y1] = sqCenter(from);
-  const [x2, y2] = sqCenter(to);
+function drawArrow(x1, y1, x2, y2, color, lineWidth) {
   ctx.strokeStyle = color;
-  ctx.lineWidth = 12;
+  ctx.fillStyle = color;
+  ctx.lineWidth = lineWidth;
   ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
   const ang = Math.atan2(y2 - y1, x2 - x1);
-  const hl = 34;
-  [-2.5, 2.5].forEach(function (s) {
-    ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 + hl * Math.cos(ang + s), y2 + hl * Math.sin(ang + s));
-    ctx.stroke();
+  const hl = lineWidth * 3;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 + hl * Math.cos(ang - 0.55), y2 + hl * Math.sin(ang - 0.55));
+  ctx.lineTo(x2 + hl * Math.cos(ang + 0.55), y2 + hl * Math.sin(ang + 0.55));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawAll() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!boardRect || !arrows.length) return;
+
+  const bx = boardRect.x * canvas.width;
+  const by = boardRect.y * canvas.height;
+  const bw = boardRect.w * canvas.width;
+  const bh = boardRect.h * canvas.height;
+
+  const colors = ['#4caf50', '#ffd60a', '#ff3b30'];
+  const lw = Math.max(8, bw / 45);
+
+  arrows.slice(0, 3).forEach(function (mv, i) {
+    if (!mv || mv.length < 4) return;
+    const from = mv.slice(0, 2);
+    const to = mv.slice(2, 4);
+    const p1 = sqCenter(from);
+    const p2 = sqCenter(to);
+    drawArrow(p1[0], p1[1], p2[0], p2[1], colors[i], lw);
   });
 }
 
-function drawBestArrows(cands) {
+function clearArrows() {
+  arrows = [];
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!boardRect || !cands) return;
-  const colors = ['#4caf50', '#ffd60a', '#ff3b30'];
-  cands.slice(0, 3).forEach(function (c, i) {
-    if (c && c.move && c.move.length >= 4) {
-      drawArrow(c.move.slice(0, 2), c.move.slice(2, 4), colors[i]);
-    }
-  });
+  document.getElementById('status').textContent = 'Стрелки очищены';
 }
 
 /* ---------- кадры из Android ---------- */
-window.receiveFrame = function (base64) {
+window.receiveFrame = function () {
   frameCount++;
-  document.getElementById('status').textContent = 'Кадров: ' + frameCount;
+  document.getElementById('frameStatus').textContent = 'Кадров: ' + frameCount;
 };
 
-/* ---------- движок ---------- */
+/* ---------- движок Stockfish ---------- */
 let engine = null;
 let engineReady = false;
 let pending = null;
@@ -199,10 +374,12 @@ let pending = null;
 const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
 
 async function initEngine() {
+  const st = document.getElementById('engineStatus');
   try {
     const base = ENGINE_URL.slice(0, ENGINE_URL.lastIndexOf('/') + 1);
     const txt = await (await fetch(ENGINE_URL)).text();
     const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
+
     const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
 
     worker.onmessage = function (e) {
@@ -210,28 +387,32 @@ async function initEngine() {
       d.split('\n').forEach(onEngineLine);
     };
 
+    engine = worker;
+    worker.postMessage('uci');
+    worker.postMessage('setoption name MultiPV value 3');
+    worker.postMessage('isready');
+
     await new Promise(function (res) {
       const t = setInterval(function () {
         if (engineReady) { clearInterval(t); res(); }
       }, 50);
-      setTimeout(function () { clearInterval(t); res(); }, 10000);
+      setTimeout(function () { clearInterval(t); res(); }, 12000);
     });
 
-    worker.postMessage('uci');
-    worker.postMessage('setoption name MultiPV value 3');
-    engine = worker;
     if (engineReady) {
-      document.getElementById('status').textContent = 'Движок готов';
+      st.textContent = 'Движок готов';
+      st.style.color = '#00e676';
     } else {
-      document.getElementById('status').textContent = 'Движок не загрузился';
+      st.textContent = 'Движок не загрузился (нужен интернет)';
     }
   } catch (e) {
-    document.getElementById('status').textContent = 'Ошибка движка';
+    st.textContent = 'Ошибка загрузки движка';
   }
 }
 
 function onEngineLine(line) {
-  if (line.includes('uciok') || line.includes('readyok')) { engineReady = true; }
+  if (line.indexOf('uciok') >= 0) { /* uci ok */ }
+  if (line.indexOf('readyok') >= 0) { engineReady = true; return; }
   if (!pending) return;
 
   if (line.indexOf('info') === 0 && line.indexOf(' multipv ') >= 0) {
@@ -291,27 +472,41 @@ function analyzeFen(fen) {
 }
 
 async function analyzeInputFen() {
+  const st = document.getElementById('status');
+  if (!boardRect) { st.textContent = 'Сначала нажми «Калибровать доску»!'; return; }
   const fen = document.getElementById('fen').value.trim();
-  if (!fen) { document.getElementById('status').textContent = 'Введи FEN'; return; }
-  document.getElementById('status').textContent = 'Считаю...';
+  if (!fen) { st.textContent = 'Введи FEN'; return; }
+  if (!engineReady) { st.textContent = 'Движок ещё не готов'; return; }
+
+  st.textContent = 'Считаю...';
   const res = await analyzeFen(fen);
-  if (!res) { document.getElementById('status').textContent = 'Движок не готов'; return; }
+  if (!res) { st.textContent = 'Движок не ответил'; return; }
+
   const cands = [res[1], res[2], res[3]].filter(Boolean);
-  if (!cands.length) { document.getElementById('status').textContent = 'Нет ответа движка'; return; }
-  document.getElementById('status').textContent = '1: ' + cands[0].move + (cands[1] ? ' | 2: ' + cands[1].move : '') + (cands[2] ? ' | 3: ' + cands[2].move : '');
-  drawBestArrows(cands);
+  if (!cands.length) { st.textContent = 'Нет ходов в ответе'; return; }
+
+  arrows = cands.map(function (c) { return c.move; });
+  drawAll();
+
+  st.textContent =
+    '1: ' + cands[0].move +
+    (cands[1] ? ' | 2: ' + cands[1].move : '') +
+    (cands[2] ? ' | 3: ' + cands[2].move : '');
 }
 
 /* ---------- интерфейс ---------- */
-document.getElementById('elo').oninput = function () {
-  document.getElementById('elo-val').textContent = this.value;
+const eloInput = document.getElementById('elo');
+const eloVal = document.getElementById('elo-val');
+eloInput.oninput = function () {
+  eloVal.textContent = this.value;
   localStorage.setItem('elo', this.value);
 };
-document.getElementById('elo').value = localStorage.getItem('elo') || 2000;
-document.getElementById('elo-val').textContent = document.getElementById('elo').value;
+eloInput.value = localStorage.getItem('elo') || 2000;
+eloVal.textContent = eloInput.value;
 
-document.getElementById('mode').value = localStorage.getItem('mode') || 'medium';
-document.getElementById('mode').onchange = function () {
+const modeSel = document.getElementById('mode');
+modeSel.value = localStorage.getItem('mode') || 'medium';
+modeSel.onchange = function () {
   localStorage.setItem('mode', this.value);
 };
 
