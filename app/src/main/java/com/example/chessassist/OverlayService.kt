@@ -52,10 +52,11 @@ class OverlayService : Service() {
         if (data != null) {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mp = mgr.getMediaProjection(rc, data)
-            mpCallback = object : MediaProjection.Callback() {
+            val cb = object : MediaProjection.Callback() {
                 override fun onStop() { stopSelf() }
             }
-            mp?.registerCallback(mpCallback, null)
+            mpCallback = cb
+            mp?.registerCallback(cb, null)
         }
         makeArrows()
         makePanel()
@@ -170,7 +171,6 @@ class OverlayService : Service() {
             if (image == null) return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
-                // Снимаем только когда панель свёрнута (иначе панель закроет доску)
                 if (streaming && minimized) {
                     if (!waitingClean && (now - lastPush > 700 || forceFrame)) {
                         val f = forceFrame
@@ -383,7 +383,10 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        try { mpCallback?.let { mp?.unregisterCallback(it) } } catch (_: Exception) {}
+        val cb = mpCallback
+        if (cb != null) {
+            try { mp?.unregisterCallback(cb) } catch (_: Exception) {}
+        }
         mp?.stop()
         vd?.release()
         ir?.close()
