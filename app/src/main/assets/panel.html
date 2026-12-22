@@ -23,6 +23,7 @@
   #status { font-size: 11px; color: #00e676; text-align: center; min-height: 34px; line-height: 1.3; }
   #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
   #a11yState { flex: 1; font-size: 11px; text-align: center; color: #ffd60a; }
+  #colorState { font-size: 11px; color: #7fd7ff; text-align: center; }
 </style>
 </head>
 <body>
@@ -38,14 +39,15 @@
 
   <div id="content">
     <div id="engineStatus">Движок: загрузка...</div>
+    <div id="colorState">Цвет: определяется...</div>
 
     <div class="row">
       <span>Движок</span>
       <select id="engineSel">
         <option value="sf10" selected>Stockfish 10 (быстрый)</option>
         <option value="sf16">Stockfish 16 NNUE</option>
-        <option value="sf18">Stockfish 18 (CDN / 16)</option>
-        <option value="sf19">Stockfish 19 (CDN / 16)</option>
+        <option value="sf18">Stockfish 18 (CDN/16)</option>
+        <option value="sf19">Stockfish 19 (CDN/16)</option>
       </select>
     </div>
 
@@ -65,6 +67,10 @@
 
     <div class="row">
       <label><input type="checkbox" id="flip"> Играю чёрными</label>
+      <label><input type="checkbox" id="autoColor" checked> Авто-цвет</label>
+    </div>
+
+    <div class="row">
       <label><input type="checkbox" id="autoVision" checked> Авто-позиция</label>
     </div>
 
@@ -105,6 +111,10 @@ let manualModeUntil = 0;
 
 function status(t) { document.getElementById('status').textContent = t; }
 
+function updateColorLabel(txt) {
+  document.getElementById('colorState').textContent = txt;
+}
+
 window.setMinimized = function (val) {
   document.body.classList.toggle('minimized', !!val);
   if (!val) status('Панель открыта. Сканирование на паузе.');
@@ -113,15 +123,16 @@ window.setMinimized = function (val) {
 window.setPanelBoardRect = function (nx, ny, nw, nh) {
   boardRect = { x: nx, y: ny, w: nw, h: nh };
   try { localStorage.setItem('boardRect_v3', JSON.stringify(boardRect)); } catch (e) {}
-  pendingBoardStr = '';
   stableBoardStr = '';
   lastSeenBoardStr = '';
+  lastSeenTs = 0;
+  trackedBoardStr = '';
 };
 
 window.onCalibrated = function () {
   manualCal = false;
   manualModeUntil = Date.now() + 2000;
-  status('Рамка сохранена. Слежу за позицией...');
+  status('Рамка сохранена. Определяю фигуры и цвет...');
   setTimeout(analyzeManual, 300);
 };
 
@@ -178,16 +189,27 @@ modeSel.value = localStorage.getItem('mode') || 'medium';
 modeSel.onchange = function () { localStorage.setItem('mode', this.value); };
 
 const flipChk = document.getElementById('flip');
+const autoColorChk = document.getElementById('autoColor');
 flipChk.checked = flip;
+updateColorLabel('Цвет: ' + (flip ? 'чёрные' : 'белые'));
+
 flipChk.onchange = function () {
   flip = this.checked;
+  autoColorChk.checked = false;
+  applyFlip(flip, 'вручную');
+};
+
+function applyFlip(newFlip, reason) {
+  flip = !!newFlip;
   userColor = flip ? 'b' : 'w';
+  flipChk.checked = flip;
   localStorage.setItem('flip_v3', flip ? '1' : '0');
   Android.setFlip(flip);
-  pendingBoardStr = '';
+  updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + (reason ? ' (' + reason + ')' : ''));
   stableBoardStr = '';
   lastSeenBoardStr = '';
-};
+  lastSeenTs = 0;
+}
 
 const autoVisionChk = document.getElementById('autoVision');
 autoVisionChk.onchange = function () {
@@ -213,6 +235,7 @@ function refreshA11y() {
 setInterval(refreshA11y, 2000);
 refreshA11y();
 
+/* ================== Движки ================== */
 let engine = null;
 let engineReady = false;
 let hasUciElo = false;
@@ -399,14 +422,145 @@ function analyzeFenWithEngine(fen, elo, mode) {
   });
 }
 
+/* ================== Пояснение хода ================== */
+function explainMove(fen, uci) {
+  if (!uci || uci.length < 4) return '';
+  try {
+    const g = new Chess(fen);
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+    const promo = uci.length > 4 ? uci[4] : null;
+    const legal = g.moves({ verbose: true });
+    let m = legal.find(function (x) {
+      return x.from === from && x.to === to && (!promo || x.promotion === promo);
+    });
+    if (!m) m = legal.find(function (x) { return x.from === from && x.to === to; });
+    if (!m) return '';
+
+    const san = m.san;
+    const g2 = new Chess(fen);
+    g2.move(m);
+
+    if (g2.in_checkmate()) return 'Мат: ' + san;
+    if (m.promotion) return 'Превращение пешки: ' + san;
+    if (m.flags && m.flags.indexOf('k') >= 0) return 'Рокировка: ' + san;
+    if (m.flags && m.flags.indexOf('q') >= 0) return 'Рокировка: ' + san;
+
+    let prefix = '';
+    if (g2.in_check()) prefix = 'Шах: ';
+
+    if (m.captured) {
+      const vals = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+      const names = { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь' };
+      const oppCanRecapture = g2.moves({ verbose: true }).some(function (x) {
+        return x.to === to && x.captured;
+      });
+      if (!oppCanRecapture) {
+        return prefix + 'Взятие с выигрышем материала: ' + to + ' (' + (names[m.captured] || 'фигура') + ')';
+      }
+      const gain = (vals[m.captured] || 0) - (vals[m.piece] || 0);
+      if (gain > 0) return prefix + 'Выгодное взятие: ' + san;
+      return prefix + 'Взятие: ' + san;
+    }
+
+    return prefix + 'Лучший ход: ' + san;
+  } catch (e) {
+    return '';
+  }
+}
+
+/* ================== ИИ-отслеживание партии ================== */
+let chessGame = null;
+let trackedBoardStr = '';
 let stableFen = '';
 let stableBoardStr = '';
 let lastSeenBoardStr = '';
 let lastSeenTs = 0;
-let pendingBoardStr = '';
 let sideToMove = 'w';
 let lastAnalyzeTs = 0;
 
+const INIT_BOARD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+function boardFromChess(g) {
+  const b = g.board();
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let row = '', empty = 0;
+    for (let c = 0; c < 8; c++) {
+      const sq = b[r][c];
+      if (!sq) { empty++; }
+      else {
+        if (empty) { row += empty; empty = 0; }
+        row += sq.color === 'w' ? sq.type.toUpperCase() : sq.type;
+      }
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  return rows.join('/');
+}
+
+function findLegalMoveToBoard(targetBoard) {
+  if (!chessGame) return null;
+  const moves = chessGame.moves({ verbose: true });
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    try {
+      chessGame.move(m);
+      const b = boardFromChess(chessGame);
+      chessGame.undo();
+      if (b === targetBoard) return m;
+    } catch (e) {
+      try { chessGame.undo(); } catch (_) {}
+    }
+  }
+  return null;
+}
+
+function syncGameWithBoard(newBoardStr) {
+  if (!trackedBoardStr) {
+    let initTurn = 'w';
+    if (newBoardStr !== INIT_BOARD) {
+      initTurn = flip ? 'b' : 'w';
+    }
+    try {
+      chessGame = new Chess(newBoardStr + ' ' + initTurn + ' - - 0 1');
+      trackedBoardStr = newBoardStr;
+      sideToMove = initTurn;
+    } catch (e) {
+      chessGame = new Chess();
+      trackedBoardStr = INIT_BOARD;
+      sideToMove = 'w';
+    }
+    return true;
+  }
+
+  if (newBoardStr === trackedBoardStr) return false;
+
+  const found = findLegalMoveToBoard(newBoardStr);
+  if (found) {
+    try {
+      chessGame.move(found);
+      trackedBoardStr = newBoardStr;
+      sideToMove = chessGame.turn();
+      return true;
+    } catch (e) {}
+  }
+
+  // Если не совпал легальный ход — синхронизируем принудительно
+  let inferredTurn = sideToMove === 'w' ? 'b' : 'w';
+  if (newBoardStr === INIT_BOARD) inferredTurn = 'w';
+  try {
+    chessGame = new Chess(newBoardStr + ' ' + inferredTurn + ' - - 0 1');
+  } catch (e) {
+    chessGame = new Chess();
+  }
+  trackedBoardStr = newBoardStr;
+  sideToMove = inferredTurn;
+  return true;
+}
+
+/* ================== Анализ ================== */
 async function analyzeFenInternal(fen, manual) {
   if (!engineReady) { status('Движок ещё не готов...'); return; }
   const mode = modeSel.value;
@@ -432,6 +586,10 @@ async function analyzeFenInternal(fen, manual) {
   }
 
   Android.sendArrows(JSON.stringify(moves), flipChk.checked);
+
+  const explain = explainMove(fen, moves[0]);
+  if (explain) Android.showToast(explain);
+
   status('[' + cfg.label + '] 1: ' + moves[0] +
     (moves[1] ? ' | 2: ' + moves[1] : '') +
     (moves[2] ? ' | 3: ' + moves[2] : ''));
@@ -450,6 +608,7 @@ function analyzeManual() {
   }
 }
 
+/* ================== Зрение: поиск доски и фигур ================== */
 let visionBusy = false;
 let lastDetectTs = 0;
 let templates = null;
@@ -457,6 +616,9 @@ try {
   const t = localStorage.getItem('tpl_v3');
   if (t) templates = JSON.parse(t);
 } catch (e) {}
+
+let colorCandidateFlip = null;
+let colorCandidateCount = 0;
 
 function prepImage(img, W) {
   const H = Math.round(W * img.height / img.width);
@@ -485,8 +647,8 @@ function detectBoardAuto(P) {
 
   function evalAt(x0, y0, size) {
     const cs = size / 8;
-    const vals = new Array(64);
     let evenSum = 0, oddSum = 0, evenN = 0, oddN = 0;
+    let rowEven = 0, rowOdd = 0;
     for (let r = 0; r < 8; r++) {
       for (let cc = 0; cc < 8; cc++) {
         const x = x0 + cc * cs;
@@ -497,7 +659,6 @@ function detectBoardAuto(P) {
           lum(x + cs * 0.12, y + cs * 0.88) +
           lum(x + cs * 0.88, y + cs * 0.88)
         ) / 4;
-        vals[r * 8 + cc] = v;
         if ((r + cc) % 2 === 0) { evenSum += v; evenN++; }
         else { oddSum += v; oddN++; }
       }
@@ -505,26 +666,32 @@ function detectBoardAuto(P) {
     const evenMean = evenSum / evenN;
     const oddMean = oddSum / oddN;
     const diff = Math.abs(evenMean - oddMean) / 255;
-    if (diff < 0.05) return { score: 0 };
+    if (diff < 0.04) return { score: 0, frac: 0 };
     const mid = (evenMean + oddMean) / 2;
     let correct = 0;
     for (let r = 0; r < 8; r++) {
       for (let cc = 0; cc < 8; cc++) {
-        const i = r * 8 + cc;
+        const x = x0 + cc * cs;
+        const y = y0 + r * cs;
+        const v = (
+          lum(x + cs * 0.12, y + cs * 0.12) +
+          lum(x + cs * 0.88, y + cs * 0.12) +
+          lum(x + cs * 0.12, y + cs * 0.88) +
+          lum(x + cs * 0.88, y + cs * 0.88)
+        ) / 4;
         const expectEvenHigh = ((r + cc) % 2 === 0) ? (evenMean > oddMean) : (oddMean > evenMean);
-        const isHigh = vals[i] > mid;
-        if (isHigh === expectEvenHigh) correct++;
+        if ((v > mid) === expectEvenHigh) correct++;
       }
     }
     const frac = correct / 64;
-    return { score: frac * (0.5 + diff), frac: frac, diff: diff };
+    return { score: frac * (0.5 + diff), frac: frac };
   }
 
   const minSide = Math.min(cw, ch);
   let best = null;
   let bestScore = 0;
 
-  for (let sz = 0.45; sz <= 1.0; sz += 0.05) {
+  for (let sz = 0.42; sz <= 1.0; sz += 0.04) {
     const size = Math.round(minSide * sz);
     if (size < 64) continue;
     const cs = size / 8;
@@ -532,7 +699,7 @@ function detectBoardAuto(P) {
     for (let y0 = 0; y0 <= ch - size; y0 += step) {
       for (let x0 = 0; x0 <= cw - size; x0 += step) {
         const r = evalAt(x0, y0, size);
-        if (r.frac < 0.78) continue;
+        if (r.frac < 0.76) continue;
         if (r.score > bestScore) {
           bestScore = r.score;
           best = { x: x0, y: y0, size: size };
@@ -541,24 +708,29 @@ function detectBoardAuto(P) {
     }
   }
 
-  if (!best || bestScore < 0.45) return null;
+  if (!best || bestScore < 0.42) return null;
 
   let rx = best.x, ry = best.y, rs = best.size, rScore = bestScore;
-  for (let ds = -3; ds <= 3; ds += 1) {
-    for (let dy = -3; dy <= 3; dy += 1) {
-      for (let dx = -3; dx <= 3; dx += 1) {
-        const ns = rs + ds;
-        if (ns < 60) continue;
-        const nx = rx + dx, ny = ry + dy;
-        if (nx < 0 || ny < 0 || nx + ns > cw || ny + ns > ch) continue;
-        const r = evalAt(nx, ny, ns);
-        if (r.frac < 0.78) continue;
-        if (r.score > rScore) {
-          rScore = r.score;
-          best.x = nx; best.y = ny; best.size = ns;
+  for (let pass = 0; pass < 2; pass++) {
+    const range = pass === 0 ? 4 : 2;
+    const stepRef = pass === 0 ? 2 : 1;
+    for (let ds = -range; ds <= range; ds += stepRef) {
+      for (let dy = -range; dy <= range; dy += stepRef) {
+        for (let dx = -range; dx <= range; dx += stepRef) {
+          const ns = rs + ds;
+          if (ns < 60) continue;
+          const nx = rx + dx, ny = ry + dy;
+          if (nx < 0 || ny < 0 || nx + ns > cw || ny + ns > ch) continue;
+          const r = evalAt(nx, ny, ns);
+          if (r.frac < 0.76) continue;
+          if (r.score > rScore) {
+            rScore = r.score;
+            best.x = nx; best.y = ny; best.size = ns;
+          }
         }
       }
     }
+    rx = best.x; ry = best.y; rs = best.size;
   }
 
   return {
@@ -569,7 +741,7 @@ function detectBoardAuto(P) {
   };
 }
 
-function extractCell(P, rect, sr, sc, withMask) {
+function extractRawCell(P, rect, sr, sc) {
   const W = P.W, H = P.H, data = P.data;
   const bx = rect.x * W, by = rect.y * H;
   const bw = rect.w * W, bh = rect.h * H;
@@ -584,59 +756,113 @@ function extractCell(P, rect, sr, sc, withMask) {
   }
 
   const bg = (
-    lumAt(x0 + csx * 0.10, y0 + csy * 0.10) +
-    lumAt(x0 + csx * 0.90, y0 + csy * 0.10) +
-    lumAt(x0 + csx * 0.10, y0 + csy * 0.90) +
-    lumAt(x0 + csx * 0.90, y0 + csy * 0.90)
+    lumAt(x0 + csx * 0.09, y0 + csy * 0.09) +
+    lumAt(x0 + csx * 0.91, y0 + csy * 0.09) +
+    lumAt(x0 + csx * 0.09, y0 + csy * 0.91) +
+    lumAt(x0 + csx * 0.91, y0 + csy * 0.91)
   ) / 4;
 
   const N = 16;
-  const mask = withMask ? new Uint8Array(N * N) : null;
-  let white = 0, black = 0, count = 0;
+  const mask = new Uint8Array(N * N);
+  let count = 0;
+  let sumLum = 0;
 
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const px = x0 + (0.14 + 0.72 * (i + 0.5) / N) * csx;
       const py = y0 + (0.14 + 0.72 * (j + 0.5) / N) * csy;
       const l = lumAt(px, py);
-      const d = l - bg;
-      if (l > 232 && d > 8) white++;
-      if (l < 78 && d < -22) black++;
-      if (Math.abs(d) > 22 || l > 232 || l < 78) {
-        if (mask) mask[j * N + i] = 1;
+      const diff = l - bg;
+      if (Math.abs(diff) > 20 || l > 238 || l < 62) {
+        mask[j * N + i] = 1;
         count++;
+        sumLum += l;
       }
     }
   }
 
-  if (count < 18 && white < 5 && black < 5) {
-    return { empty: true };
-  }
+  if (count < 16) return { empty: true };
+  return {
+    empty: false,
+    mask: mask,
+    count: count,
+    meanLum: sumLum / count,
+    bg: bg
+  };
+}
 
-  let color;
-  if (white > black * 1.05 && white >= 5) color = 'w';
-  else if (black > white * 1.05 && black >= 5) color = 'b';
-  else color = (white >= black) ? 'w' : 'b';
-
-  let type = null;
-  if (templates && templates.items) {
-    let bestDist = 9999;
-    let bestType = null;
-    for (let k = 0; k < templates.items.length; k++) {
-      const tpl = templates.items[k];
-      const tm = tpl.mask;
-      let dist = 0;
-      for (let q = 0; q < mask.length; q++) {
-        if (mask[q] !== tm[q]) dist++;
-      }
-      if (dist < bestDist) { bestDist = dist; bestType = tpl.type; }
+function classifyAllCells(P, rect) {
+  const cells = [];
+  for (let sr = 0; sr < 8; sr++) {
+    const row = [];
+    for (let sc = 0; sc < 8; sc++) {
+      row.push(extractRawCell(P, rect, sr, sc));
     }
-    if (bestType && bestDist < 256 * 0.5) type = bestType;
+    cells.push(row);
   }
 
-  if (!type) type = heuristicType(mask, N, count);
+  const occ = [];
+  for (let sr = 0; sr < 8; sr++) {
+    for (let sc = 0; sc < 8; sc++) {
+      if (!cells[sr][sc].empty) occ.push(cells[sr][sc]);
+    }
+  }
 
-  return { empty: false, color: color, type: type, mask: mask };
+  if (occ.length > 0) {
+    const lums = occ.map(function (c) { return c.meanLum; }).sort(function (a, b) { return a - b; });
+    let darkCenter = lums[Math.floor(lums.length * 0.1)];
+    let brightCenter = lums[Math.floor(lums.length * 0.9)];
+    if (brightCenter - darkCenter < 18) {
+      const mid = (darkCenter + brightCenter) / 2;
+      for (let i = 0; i < occ.length; i++) {
+        occ[i].color = occ[i].meanLum > mid ? 'w' : 'b';
+      }
+    } else {
+      for (let iter = 0; iter < 4; iter++) {
+        let sD = 0, nD = 0, sB = 0, nB = 0;
+        for (let i = 0; i < occ.length; i++) {
+          const l = occ[i].meanLum;
+          if (Math.abs(l - darkCenter) <= Math.abs(l - brightCenter)) {
+            sD += l; nD++;
+          } else {
+            sB += l; nB++;
+          }
+        }
+        if (nD > 0) darkCenter = sD / nD;
+        if (nB > 0) brightCenter = sB / nB;
+      }
+      const thr = (darkCenter + brightCenter) / 2;
+      for (let i = 0; i < occ.length; i++) {
+        occ[i].color = occ[i].meanLum > thr ? 'w' : 'b';
+      }
+    }
+  }
+
+  for (let sr = 0; sr < 8; sr++) {
+    for (let sc = 0; sc < 8; sc++) {
+      const c = cells[sr][sc];
+      if (c.empty) continue;
+      let type = null;
+      if (templates && templates.items) {
+        let bestDist = 9999;
+        let bestType = null;
+        for (let k = 0; k < templates.items.length; k++) {
+          const tpl = templates.items[k];
+          const tm = tpl.mask;
+          let dist = 0;
+          for (let q = 0; q < c.mask.length; q++) {
+            if (c.mask[q] !== tm[q]) dist++;
+          }
+          if (dist < bestDist) { bestDist = dist; bestType = tpl.type; }
+        }
+        if (bestType && bestDist < 256 * 0.5) type = bestType;
+      }
+      if (!type) type = heuristicType(c.mask, 16, c.count);
+      c.type = type;
+    }
+  }
+
+  return cells;
 }
 
 function heuristicType(mask, N, count) {
@@ -702,21 +928,71 @@ function heuristicType(mask, N, count) {
   return 'b';
 }
 
-function detectPlayerColor(P, rect) {
-  let botW = 0, botB = 0, topW = 0, topB = 0, halfB = 0, halfW = 0;
+function buildBoardFromCells(cells, flipVal) {
+  const rows = [];
+  let wK = 0, bK = 0;
+  for (let r = 7; r >= 0; r--) {
+    let row = '', empty = 0;
+    for (let f = 0; f < 8; f++) {
+      let sr, sc;
+      if (!flipVal) { sr = 7 - r; sc = f; }
+      else { sr = r; sc = 7 - f; }
+      const c = cells[sr][sc];
+      if (!c || c.empty) {
+        empty++;
+      } else {
+        if (empty) { row += empty; empty = 0; }
+        const ch = c.color === 'w' ? c.type.toUpperCase() : c.type;
+        if (ch === 'K') wK++;
+        if (ch === 'k') bK++;
+        row += ch;
+      }
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  if (wK !== 1 || bK !== 1) return null;
+  return rows.join('/');
+}
+
+function detectPlayerIsBlack(cells) {
+  let whiteVotes = 0, blackVotes = 0;
+  let wKingSr = null, bKingSr = null;
+
+  let botW = 0, botB = 0, halfW = 0, halfB = 0;
+
   for (let sr = 0; sr < 8; sr++) {
     for (let sc = 0; sc < 8; sc++) {
-      const c = extractCell(P, rect, sr, sc, false);
-      if (c.empty) continue;
+      const c = cells[sr][sc];
+      if (!c || c.empty) continue;
+      if (c.color === 'w' && c.type === 'k') wKingSr = sr;
+      if (c.color === 'b' && c.type === 'k') bKingSr = sr;
       if (sr >= 6) { if (c.color === 'w') botW++; else botB++; }
-      if (sr <= 1) { if (c.color === 'w') topW++; else topB++; }
       if (sr >= 4) { if (c.color === 'w') halfW++; else halfB++; }
     }
   }
-  if (botW + botB >= 2) return botB > botW;
-  if (topW + topB >= 2) return topW > topB;
-  if (halfW + halfB >= 2) return halfB > halfW;
-  return false;
+
+  if (wKingSr !== null && bKingSr !== null) {
+    if (wKingSr > bKingSr) whiteVotes += 4;
+    else if (bKingSr > wKingSr) blackVotes += 4;
+  }
+
+  if (botW + botB >= 2) {
+    if (botW > botB) whiteVotes += 2;
+    else if (botB > botW) blackVotes += 2;
+  }
+
+  if (halfW + halfB >= 2) {
+    if (halfW > halfB) whiteVotes += 1;
+    else if (halfB > halfW) blackVotes += 1;
+  }
+
+  if (whiteVotes === 0 && blackVotes === 0) return { detected: false, isBlack: false };
+  return {
+    detected: true,
+    isBlack: blackVotes > whiteVotes,
+    confidence: Math.abs(blackVotes - whiteVotes)
+  };
 }
 
 function getBoardSig(P, rect) {
@@ -751,18 +1027,18 @@ function squareToScreen(fileIdx, rank1, flipVal) {
   return { sr: rank1 - 1, sc: 7 - fileIdx };
 }
 
-function captureTemplates(P, rect, flipVal, sig) {
+function captureTemplates(cells, flipVal, sig) {
   const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
   const found = {};
   for (let f = 0; f < 8; f++) {
     const pBack = squareToScreen(f, 1, flipVal);
-    const cBack = extractCell(P, rect, pBack.sr, pBack.sc, true);
-    if (!cBack.empty && cBack.color === 'w' && cBack.mask) {
+    const cBack = cells[pBack.sr][pBack.sc];
+    if (cBack && !cBack.empty && cBack.color === 'w' && cBack.mask) {
       if (!found[back[f]]) found[back[f]] = cBack.mask;
     }
     const pPawn = squareToScreen(f, 2, flipVal);
-    const cPawn = extractCell(P, rect, pPawn.sr, pPawn.sc, true);
-    if (!cPawn.empty && cPawn.color === 'w' && cPawn.mask) {
+    const cPawn = cells[pPawn.sr][pPawn.sc];
+    if (cPawn && !cPawn.empty && cPawn.color === 'w' && cPawn.mask) {
       if (!found['p']) found['p'] = cPawn.mask;
     }
   }
@@ -776,34 +1052,6 @@ function captureTemplates(P, rect, flipVal, sig) {
   templates = { sig: sig, items: items };
   try { localStorage.setItem('tpl_v3', JSON.stringify(templates)); } catch (e) {}
   Android.showToast('Шаблоны фигур запомнены');
-}
-
-function recognizeBoard(P, rect, flipVal) {
-  const rows = [];
-  let wK = 0, bK = 0;
-  for (let r = 7; r >= 0; r--) {
-    let row = '', empty = 0;
-    for (let f = 0; f < 8; f++) {
-      let sr, sc;
-      if (!flipVal) { sr = 7 - r; sc = f; }
-      else { sr = r; sc = 7 - f; }
-      const cell = extractCell(P, rect, sr, sc, true);
-      if (cell.empty) {
-        empty++;
-      } else {
-        if (empty) { row += empty; empty = 0; }
-        const ch = cell.color === 'w' ? cell.type.toUpperCase() : cell.type;
-        if (ch === 'K') wK++;
-        if (ch === 'k') bK++;
-        row += ch;
-      }
-    }
-    if (empty) row += empty;
-    rows.push(row);
-  }
-  if (wK !== 1 || bK !== 1) return null;
-  const boardStr = rows.join('/');
-  return { boardStr: boardStr };
 }
 
 window.onAutoFrame = function (b64, force) {
@@ -824,6 +1072,7 @@ function processAuto(img, force) {
   const P = prepImage(img, 420);
   const now = Date.now();
 
+  // 1. Поиск/уточнение доски
   if (force || !boardRect || now - lastDetectTs > 1200) {
     if (!(now < manualModeUntil && boardRect)) {
       const det = detectBoardAuto(P);
@@ -837,66 +1086,87 @@ function processAuto(img, force) {
         if (changed) {
           boardRect = det;
           try { localStorage.setItem('boardRect_v3', JSON.stringify(det)); } catch (e) {}
-          const fl = detectPlayerColor(P, det);
-          flip = fl;
-          userColor = fl ? 'b' : 'w';
-          flipChk.checked = fl;
-          try { localStorage.setItem('flip_v3', fl ? '1' : '0'); } catch (e) {}
-          Android.applyBoardRect(det.x, det.y, det.w, det.h, fl);
-          Android.setFlip(fl);
-          Android.showToast('Доска: ' + (fl ? 'чёрные' : 'белые'));
-          pendingBoardStr = '';
-          stableBoardStr = '';
-          lastSeenBoardStr = '';
-          lastSeenTs = 0;
+          Android.applyBoardRect(det.x, det.y, det.w, det.h, flip);
         }
       }
     }
   }
 
   if (!boardRect) return;
-  const rec = recognizeBoard(P, boardRect, flip);
-  if (!rec) return;
 
-  const INIT_BOARD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
-  if (rec.boardStr === INIT_BOARD) {
-    const sig = getBoardSig(P, boardRect);
-    if (!templates || templates.sig !== sig) {
-      captureTemplates(P, boardRect, flip, sig);
+  // 2. Чтение всех клеток и кластеризация цвета
+  const cells = classifyAllCells(P, boardRect);
+
+  // 3. Автоопределение цвета игрока
+  if (autoColorChk.checked) {
+    const resColor = detectPlayerIsBlack(cells);
+    if (resColor.detected && resColor.confidence >= 2) {
+      if (resColor.isBlack !== flip) {
+        if (colorCandidateFlip === resColor.isBlack) {
+          colorCandidateCount++;
+        } else {
+          colorCandidateFlip = resColor.isBlack;
+          colorCandidateCount = 1;
+        }
+        if (colorCandidateCount >= 2 || !trackedBoardStr) {
+          colorCandidateFlip = null;
+          colorCandidateCount = 0;
+          applyFlip(resColor.isBlack, 'авто');
+          Android.showToast('Определено: вы играете за ' + (resColor.isBlack ? 'ЧЁРНЫХ' : 'БЕЛЫХ'));
+        }
+      } else {
+        colorCandidateFlip = null;
+        colorCandidateCount = 0;
+        updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (авто)');
+      }
     }
   }
 
-  if (rec.boardStr !== lastSeenBoardStr) {
-    lastSeenBoardStr = rec.boardStr;
+  // 4. Сбор FEN с учётом текущего flip
+  const boardStr = buildBoardFromCells(cells, flip);
+  if (!boardStr) return;
+
+  const INIT_BOARD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  if (boardStr === INIT_BOARD) {
+    const sig = getBoardSig(P, boardRect);
+    if (!templates || templates.sig !== sig) {
+      captureTemplates(cells, flip, sig);
+    }
+  }
+
+  // 5. Стабилизация позиции
+  if (boardStr !== lastSeenBoardStr) {
+    lastSeenBoardStr = boardStr;
     lastSeenTs = now;
     return;
   }
   if (now - lastSeenTs < 120) return;
+  if (boardStr === stableBoardStr) return;
 
-  if (rec.boardStr === stableBoardStr) return;
+  stableBoardStr = boardStr;
 
-  if (stableBoardStr && rec.boardStr !== stableBoardStr) {
-    sideToMove = (sideToMove === 'w') ? 'b' : 'w';
-  } else if (!stableBoardStr) {
-    sideToMove = 'w';
-  }
+  // 6. Умная синхронизация с chess.js (определяем, чей ход)
+  const changed = syncGameWithBoard(boardStr);
+  if (!changed) return;
 
-  stableBoardStr = rec.boardStr;
-  stableFen = rec.boardStr + ' ' + sideToMove + ' - - 0 1';
+  sideToMove = chessGame ? chessGame.turn() : sideToMove;
+  stableFen = boardStr + ' ' + sideToMove + ' - - 0 1';
   document.getElementById('fen').value = stableFen;
 
   Android.clearArrows();
 
   userColor = flip ? 'b' : 'w';
+
   if (sideToMove !== userColor) {
-    status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду свой ход...');
+    status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду ваш ход...');
     return;
   }
 
-  status('Позиция обновлена (' + (sideToMove === 'w' ? 'белые' : 'чёрные') + '). Считаю...');
+  status('Ваш ход (' + (sideToMove === 'w' ? 'белые' : 'чёрные') + '). Считаю...');
   analyzeFenInternal(stableFen, false);
 }
 
+/* старт */
 loadSelectedEngine();
 if (autoVisionChk.checked) {
   setTimeout(function () { Android.autoCalibrate(); }, 300);
