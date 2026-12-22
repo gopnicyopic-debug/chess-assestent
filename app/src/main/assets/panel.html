@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden; font-family: sans-serif;
+  }
+  #card {
+    width: 100%; height: 100%; box-sizing: border-box;
+    background: #1a1a2e; border: 1px solid #4a00e0; border-radius: 20px;
+    color: #fff; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+  }
+  body.minimized #card { display: none; }
+  #mini {
+    display: none; width: 100%; height: 100%; border-radius: 50%;
+    background: linear-gradient(135deg, #4a00e0, #8e2de2);
+    border: 2px solid #fff; align-items: center; justify-content: center;
+    color: #fff; font-size: 34px; touch-action: none; user-select: none;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+  }
+  body.minimized #mini { display: flex; }
+
+  #dragBar {
+    display: flex; align-items: center;
+    height: 44px; padding: 0 10px; background: #241b44;
+    touch-action: none; flex-shrink: 0;
+  }
+  #titleArea {
+    flex: 1; height: 100%; display: flex; align-items: center;
+    font-weight: bold; font-size: 14px; color: #b9a8ff;
+    touch-action: none;
+  }
+  .winbtn {
+    width: 36px; height: 36px; margin-left: 6px;
+    border: none; border-radius: 10px; background: #3a2a70; color: #fff;
+    font-size: 16px; font-weight: bold; line-height: 1;
+  }
+
+  #content {
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto; flex: 1;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+  input[type=range] { width: 100%; }
+  input[type=text] {
+    width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px;
+    border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 11px;
+  }
+  select {
+    background: #2b2b45; color: #fff; border: 1px solid #4a00e0;
+    border-radius: 8px; padding: 6px; font-size: 12px;
+  }
+  button {
+    padding: 11px; background: #7055e6; color: #fff; border: none;
+    border-radius: 10px; font-weight: bold; font-size: 14px;
+  }
+  button.ghost { background: #2b2b45; }
+  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 30px; line-height: 1.3; }
+  #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="mini">♞</div>
+
+<div id="card">
+  <div id="dragBar">
+    <div id="titleArea">♞ Ассистент</div>
+    <button class="winbtn" onclick="Android.minimizePanel()">—</button>
+    <button class="winbtn" onclick="Android.closeOverlay()">✕</button>
+  </div>
+
+  <div id="content">
+    <div id="engineStatus">Движок: загрузка...</div>
+
+    <div class="row">
+      <span>ELO: <b id="eloVal">2000</b></span>
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:160px">
+    </div>
+
+    <div class="row">
+      <span>Режим</span>
+      <select id="mode">
+        <option value="sport">Спорт (быстро)</option>
+        <option value="medium" selected>Средний</option>
+        <option value="deep">Глубокий</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <label><input type="checkbox" id="flip"> Играю чёрными</label>
+    </div>
+
+    <button onclick="Android.startCalibration()">Калибровать доску</button>
+
+    <input type="text" id="fen" value="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
+
+    <div class="row">
+      <button style="flex:2" onclick="analyzeFen()">Анализ FEN</button>
+      <button class="ghost" style="flex:1" onclick="Android.clearArrows()">Стрелки ✕</button>
+    </div>
+
+    <div id="status">Откалибруй доску, затем нажми «Анализ FEN»</div>
+  </div>
+</div>
+
+<script>
+window.setMinimized = function (val) {
+  document.body.classList.toggle('minimized', !!val);
+};
+window.onCalibrated = function () {
+  document.getElementById('status').textContent = 'Доска откалибрована. Можно анализировать.';
+};
+
+/* ---------- перетаскивание окна ---------- */
+function attachDrag(el, onTap) {
+  let lastX = 0, lastY = 0, moved = false, dragging = false;
+
+  el.addEventListener('touchstart', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    dragging = true; moved = false;
+    const t = e.touches[0];
+    lastX = (typeof t.screenX === 'number') ? t.screenX : t.clientX;
+    lastY = (typeof t.screenY === 'number') ? t.screenY : t.clientY;
+  }, { passive: false });
+
+  el.addEventListener('touchmove', function (e) {
+    if (!dragging) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = e.touches[0];
+    const nx = (typeof t.screenX === 'number') ? t.screenX : t.clientX;
+    const ny = (typeof t.screenY === 'number') ? t.screenY : t.clientY;
+    const dx = nx - lastX;
+    const dy = ny - lastY;
+    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+    if (moved) {
+      const dpr = window.devicePixelRatio || 1;
+      Android.movePanel(Math.round(dx * dpr), Math.round(dy * dpr));
+      lastX = nx; lastY = ny;
+    }
+  }, { passive: false });
+
+  el.addEventListener('touchend', function (e) {
+    if (!dragging) return;
+    dragging = false;
+    e.preventDefault(); e.stopPropagation();
+    if (!moved && onTap) onTap();
+  }, { passive: false });
+}
+
+attachDrag(document.getElementById('titleArea'));
+attachDrag(document.getElementById('mini'), function () {
+  Android.expandPanel();
+});
+
+/* ---------- ELO / режим ---------- */
+const eloInput = document.getElementById('elo');
+const eloVal = document.getElementById('eloVal');
+eloInput.oninput = function () {
+  eloVal.textContent = this.value;
+  localStorage.setItem('elo', this.value);
+};
+eloInput.value = localStorage.getItem('elo') || 2000;
+eloVal.textContent = eloInput.value;
+
+const modeSel = document.getElementById('mode');
+modeSel.value = localStorage.getItem('mode') || 'medium';
+modeSel.onchange = function () {
+  localStorage.setItem('mode', this.value);
+};
+
+/* ---------- Stockfish ---------- */
+let engine = null;
+let engineReady = false;
+let pending = null;
+
+const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
+
+async function initEngine() {
+  const st = document.getElementById('engineStatus');
+  try {
+    const base = ENGINE_URL.slice(0, ENGINE_URL.lastIndexOf('/') + 1);
+    const txt = await (await fetch(ENGINE_URL)).text();
+    const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
+    const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
+
+    worker.onmessage = function (e) {
+      const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
+      d.split('\n').forEach(onLine);
+    };
+
+    engine = worker;
+    worker.postMessage('uci');
+    worker.postMessage('setoption name MultiPV value 3');
+    worker.postMessage('isready');
+
+    await new Promise(function (res) {
+      const t = setInterval(function () {
+        if (engineReady) { clearInterval(t); res(); }
+      }, 50);
+      setTimeout(function () { clearInterval(t); res(); }, 12000);
+    });
+
+    if (engineReady) {
+      st.textContent = 'Движок готов';
+      st.style.color = '#00e676';
+    } else {
+      st.textContent = 'Движок не загрузился (нужен интернет)';
+    }
+  } catch (e) {
+    st.textContent = 'Ошибка загрузки движка';
+  }
+}
+
+function onLine(line) {
+  if (line.indexOf('uciok') >= 0 || line.indexOf('readyok') >= 0) {
+    engineReady = true;
+    return;
+  }
+  if (!pending) return;
+
+  if (line.indexOf('info') === 0 && line.indexOf(' multipv ') >= 0) {
+    const mMulti = line.match(/ multipv (\d+)/);
+    const mScore = line.match(/score (cp|mate) (-?\d+)/);
+    const mPv = line.match(/ pv (.+)$/);
+    if (mMulti && mScore && mPv) {
+      const idx = parseInt(mMulti[1], 10);
+      const type = mScore[1];
+      let val = parseInt(mScore[2], 10);
+      const pv = mPv[1].trim().split(/\s+/);
+      pending.candidates[idx] = {
+        move: pv[0],
+        eval: type === 'cp' ? val / 100 : (val > 0 ? 99 : -99)
+      };
+    }
+  }
+
+  if (line.indexOf('bestmove') === 0) {
+    const cb = pending;
+    pending = null;
+    cb.resolve(cb.candidates);
+  }
+}
+
+function applyElo(elo) {
+  elo = parseInt(elo, 10);
+  if (elo >= 1320) {
+    engine.postMessage('setoption name UCI_LimitStrength value true');
+    engine.postMessage('setoption name UCI_Elo value ' + Math.min(elo, 3190));
+    engine.postMessage('setoption name Skill Level value 20');
+  } else {
+    engine.postMessage('setoption name UCI_LimitStrength value false');
+    engine.postMessage('setoption name Skill Level value ' + Math.max(1, Math.round(elo / 66)));
+  }
+}
+
+function analyzeFenWithEngine(fen, elo, mode) {
+  return new Promise(function (res) {
+    if (!engine || !engineReady) { res(null); return; }
+    pending = { resolve: res, candidates: {} };
+    applyElo(elo);
+    engine.postMessage('position fen ' + fen);
+    if (mode === 'sport') engine.postMessage('go movetime 250');
+    else if (mode === 'medium') engine.postMessage('go depth 16');
+    else engine.postMessage('go depth 18');
+
+    const timeout = mode === 'sport' ? 2500 : (mode === 'medium' ? 8000 : 20000);
+    setTimeout(function () {
+      if (pending) {
+        const cb = pending; pending = null;
+        cb.resolve(cb.candidates);
+      }
+    }, timeout);
+  });
+}
+
+async function analyzeFen() {
+  const st = document.getElementById('status');
+  const fen = document.getElementById('fen').value.trim();
+  if (!fen) { st.textContent = 'Введи FEN'; return; }
+  if (!engineReady) { st.textContent = 'Движок ещё не готов'; return; }
+
+  st.textContent = 'Считаю...';
+  const elo = parseInt(eloInput.value, 10);
+  const mode = modeSel.value;
+  const res = await analyzeFenWithEngine(fen, elo, mode);
+  if (!res) { st.textContent = 'Движок не ответил'; return; }
+
+  const moves = [res[1], res[2], res[3]].filter(Boolean).map(function (c) { return c.move; });
+  if (!moves.length) { st.textContent = 'Нет ходов в ответе'; return; }
+
+  st.textContent = '1: ' + moves[0] + (moves[1] ? ' | 2: ' + moves[1] : '') + (moves[2] ? ' | 3: ' + moves[2] : '');
+  Android.sendArrows(JSON.stringify(moves), document.getElementById('flip').checked);
+}
+
+initEngine();
+</script>
+</body>
+</html>
