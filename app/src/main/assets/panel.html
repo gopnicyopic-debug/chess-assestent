@@ -112,8 +112,10 @@
 window.setMinimized = function (val) {
   document.body.classList.toggle('minimized', !!val);
 };
+
 window.onCalibrated = function () {
-  document.getElementById('status').textContent = 'Доска откалибрована. Можно анализировать.';
+  document.getElementById('status').textContent = 'Доска откалибрована. Считаю ходы...';
+  setTimeout(analyzeFen, 300);
 };
 
 /* ---------- перетаскивание окна ---------- */
@@ -178,42 +180,67 @@ let engine = null;
 let engineReady = false;
 let pending = null;
 
-const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
+const ENGINE_URLS = [
+  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
+  'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'
+];
+
+async function tryLoadFrom(url) {
+  const base = url.slice(0, url.lastIndexOf('/') + 1);
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const txt = await resp.text();
+
+  const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
+  const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
+
+  worker.onmessage = function (e) {
+    const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
+    d.split('\n').forEach(onLine);
+  };
+  worker.onerror = function () { engineReady = false; };
+
+  engine = worker;
+
+  // Повторяем uci несколько раз, пока движок инициализируется
+  worker.postMessage('uci');
+  const retry = setInterval(function () {
+    if (engineReady) { clearInterval(retry); return; }
+    worker.postMessage('uci');
+  }, 600);
+  setTimeout(function () { clearInterval(retry); }, 6000);
+
+  await new Promise(function (res) {
+    const t = setInterval(function () {
+      if (engineReady) { clearInterval(t); res(true); }
+    }, 50);
+    setTimeout(function () { clearInterval(t); res(false); }, 25000);
+  });
+
+  if (!engineReady) throw new Error('timeout');
+  worker.postMessage('setoption name MultiPV value 3');
+  worker.postMessage('isready');
+  return true;
+}
 
 async function initEngine() {
   const st = document.getElementById('engineStatus');
-  try {
-    const base = ENGINE_URL.slice(0, ENGINE_URL.lastIndexOf('/') + 1);
-    const txt = await (await fetch(ENGINE_URL)).text();
-    const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
-    const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
-
-    worker.onmessage = function (e) {
-      const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
-      d.split('\n').forEach(onLine);
-    };
-
-    engine = worker;
-    worker.postMessage('uci');
-    worker.postMessage('setoption name MultiPV value 3');
-    worker.postMessage('isready');
-
-    await new Promise(function (res) {
-      const t = setInterval(function () {
-        if (engineReady) { clearInterval(t); res(); }
-      }, 50);
-      setTimeout(function () { clearInterval(t); res(); }, 12000);
-    });
-
-    if (engineReady) {
+  for (let i = 0; i < ENGINE_URLS.length; i++) {
+    try {
+      st.textContent = 'Движок: загрузка...';
+      await tryLoadFrom(ENGINE_URLS[i]);
       st.textContent = 'Движок готов';
       st.style.color = '#00e676';
-    } else {
-      st.textContent = 'Движок не загрузился (нужен интернет)';
+      return;
+    } catch (e) {
+      engine = null;
+      engineReady = false;
+      console.log('Engine load error (' + ENGINE_URLS[i] + '):', e);
     }
-  } catch (e) {
-    st.textContent = 'Ошибка загрузки движка';
   }
+  st.textContent = 'Движок не загрузился';
+  st.style.color = '#ff5252';
 }
 
 function onLine(line) {
@@ -254,7 +281,8 @@ function applyElo(elo) {
     engine.postMessage('setoption name Skill Level value 20');
   } else {
     engine.postMessage('setoption name UCI_LimitStrength value false');
-    engine.postMessage('setoption name Skill Level value ' + Math.max(1, Math.round(elo / 66)));
+    const skill = Math.max(0, Math.min(20, Math.round((elo - 100) / 60)));
+    engine.postMessage('setoption name Skill Level value ' + skill);
   }
 }
 
@@ -264,11 +292,11 @@ function analyzeFenWithEngine(fen, elo, mode) {
     pending = { resolve: res, candidates: {} };
     applyElo(elo);
     engine.postMessage('position fen ' + fen);
-    if (mode === 'sport') engine.postMessage('go movetime 250');
-    else if (mode === 'medium') engine.postMessage('go depth 16');
+    if (mode === 'sport') engine.postMessage('go movetime 300');
+    else if (mode === 'medium') engine.postMessage('go depth 14');
     else engine.postMessage('go depth 18');
 
-    const timeout = mode === 'sport' ? 2500 : (mode === 'medium' ? 8000 : 20000);
+    const timeout = mode === 'sport' ? 3000 : (mode === 'medium' ? 10000 : 25000);
     setTimeout(function () {
       if (pending) {
         const cb = pending; pending = null;
@@ -282,7 +310,7 @@ async function analyzeFen() {
   const st = document.getElementById('status');
   const fen = document.getElementById('fen').value.trim();
   if (!fen) { st.textContent = 'Введи FEN'; return; }
-  if (!engineReady) { st.textContent = 'Движок ещё не готов'; return; }
+  if (!engineReady) { st.textContent = 'Движок ещё не готов, подожди...'; return; }
 
   st.textContent = 'Считаю...';
   const elo = parseInt(eloInput.value, 10);
