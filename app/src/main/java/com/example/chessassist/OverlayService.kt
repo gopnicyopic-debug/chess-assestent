@@ -53,6 +53,8 @@ class OverlayService : Service() {
         makeArrows()
         makePanel()
         capture()
+        streaming = true
+        forceFrame = true
         return START_STICKY
     }
 
@@ -147,7 +149,8 @@ class OverlayService : Service() {
                 ?: return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
-                val need = (streaming && now - lastFrameTime > 1100) || forceFrame
+                val forced = forceFrame
+                val need = (streaming && now - lastFrameTime > 1100) || forced
                 if (need) {
                     forceFrame = false
                     lastFrameTime = now
@@ -161,7 +164,7 @@ class OverlayService : Service() {
                     if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
                     lastFrame?.recycle()
                     lastFrame = bmp
-                    if (streaming) pushFrame(bmp, false)
+                    if (streaming) pushFrame(bmp, forced)
                 }
             } catch (_: Exception) {
             } finally {
