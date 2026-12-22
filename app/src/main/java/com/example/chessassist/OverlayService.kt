@@ -2,6 +2,7 @@ package com.example.chessassist
 
 import android.app.*
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -49,9 +50,19 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1, notif())
         val rc = intent?.getIntExtra("resultCode", 0) ?: 0
         val data = intent?.getParcelableExtra<Intent>("data")
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            if (data != null) {
+                startForeground(1, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(1, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            }
+        } else {
+            startForeground(1, notif())
+        }
+
         if (data != null) {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mp = mgr.getMediaProjection(rc, data)
@@ -61,6 +72,7 @@ class OverlayService : Service() {
             mpCallback = cb
             mp?.registerCallback(cb, null)
         }
+
         makeArrows()
         makePanel()
         startCapture()
@@ -161,11 +173,12 @@ class OverlayService : Service() {
     }
 
     private fun startCapture() {
-        useA11y = Build.VERSION.SDK_INT >= 30 && ChessAccessibilityService.instance != null
-        if (useA11y) {
+        if (mp == null) {
+            useA11y = true
             scheduleA11yShot()
         } else {
-            startMediaProjectionCapture()
+            useA11y = Build.VERSION.SDK_INT >= 30 && ChessAccessibilityService.instance != null
+            if (useA11y) scheduleA11yShot() else startMediaProjectionCapture()
         }
     }
 
