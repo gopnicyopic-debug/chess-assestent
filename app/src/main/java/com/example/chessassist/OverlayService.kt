@@ -1,229 +1,208 @@
 package com.example.chessassist
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
+import android.app.*
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.os.Build
-import android.os.IBinder
-import android.util.Base64
+import android.media.projection.*
+import android.os.*
 import android.view.Gravity
 import android.view.WindowManager
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.TextView
+import android.webkit.*
 import androidx.core.app.NotificationCompat
-import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 class OverlayService : Service() {
-    private lateinit var windowManager: WindowManager
-    private lateinit var webView: WebView
-    private lateinit var fab: TextView
-    private lateinit var webParams: WindowManager.LayoutParams
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var lastFrameTime = 0L
-    private var menuOpen = false
+    private lateinit var wm: WindowManager
+    private lateinit var arrows: WebView
+    private lateinit var panel: WebView
+    private lateinit var aParams: WindowManager.LayoutParams
+    private lateinit var pParams: WindowManager.LayoutParams
+    private var mp: MediaProjection? = null
+    private var vd: VirtualDisplay? = null
+    private var ir: ImageReader? = null
+    private var minimized = false
+    private var savedScript: String? = null
+    private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1, buildNotification())
-        val resultCode = intent?.getIntExtra("resultCode", 0) ?: 0
+        startForeground(1, notif())
+        val rc = intent?.getIntExtra("resultCode", 0) ?: 0
         val data = intent?.getParcelableExtra<Intent>("data")
         if (data != null) {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = mgr.getMediaProjection(resultCode, data)
-            mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+            mp = mgr.getMediaProjection(rc, data)
+            mp?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopSelf() }
             }, null)
         }
-        createOverlay()
-        createFab()
-        startScreenCapture()
+        makeArrows()
+        makePanel()
+        capture()
         return START_STICKY
     }
 
-    private fun buildNotification(): Notification {
-        val channelId = "chess_assist"
+    private fun type(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+
+    private fun notif(): Notification {
+        val ch = "chess_assist"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "Chess Assist", NotificationManager.IMPORTANCE_LOW)
-            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(NotificationChannel(ch, "Chess Assist", NotificationManager.IMPORTANCE_LOW))
         }
-        return NotificationCompat.Builder(this, channelId)
+        return NotificationCompat.Builder(this, ch)
             .setContentTitle("Chess Assist")
-            .setContentText("Учебный режим активен")
+            .setContentText("Ассистент активен")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
     }
 
-    private fun createOverlay() {
-        webParams = WindowManager.LayoutParams(
+    private fun makeArrows() {
+        aParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                WindowManager.LayoutParams.TYPE_PHONE,
+            type(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
-        webView = WebView(this).apply {
+        arrows = WebView(this).apply {
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(v: WebView?, u: String?) {
+                    savedScript?.let { v?.evaluateJavascript(it, null) }
+                }
+            }
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            setBackgroundColor(0)
+            addJavascriptInterface(Bridge(), "Android")
+            loadUrl("file:///android_asset/arrows.html")
+        }
+        wm.addView(arrows, aParams)
+    }
+
+    private fun makePanel() {
+        val d = resources.displayMetrics.density
+        val sw = resources.displayMetrics.widthPixels
+        pParams = WindowManager.LayoutParams(
+            minOf((310 * d).toInt(), sw - (24 * d).toInt()),
+            (460 * d).toInt(),
+            type(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (12 * d).toInt()
+            y = (70 * d).toInt()
+        }
+
+        panel = WebView(this).apply {
             webViewClient = WebViewClient()
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             setBackgroundColor(0)
-            addJavascriptInterface(WebAppInterface(), "Android")
-            loadUrl("file:///android_asset/index.html")
+            addJavascriptInterface(Bridge(), "Android")
+            loadUrl("file:///android_asset/panel.html")
         }
-        windowManager.addView(webView, webParams)
+        wm.addView(panel, pParams)
     }
 
-    private fun createFab() {
-        val density = resources.displayMetrics.density
-        val size = (56 * density).toInt()
-
-        val fabParams = WindowManager.LayoutParams(
-            size, size,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = (20 * density).toInt()
-            y = (120 * density).toInt()
-        }
-
-        fab = TextView(this).apply {
-            text = "♞"
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#4A00E0"))
-                setStroke((2 * density).toInt(), Color.WHITE)
-            }
-            background = bg
-            setOnClickListener { toggleMenu() }
-        }
-        windowManager.addView(fab, fabParams)
-    }
-
-    private fun toggleMenu() {
-        menuOpen = !menuOpen
-        if (menuOpen) {
-            webParams.flags = webParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            webView.evaluateJavascript("window.openMenu && window.openMenu()", null)
-        } else {
-            webParams.flags = webParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            webView.evaluateJavascript("window.closeMenu && window.closeMenu()", null)
-        }
-        windowManager.updateViewLayout(webView, webParams)
-    }
-
-    private fun startScreenCapture() {
-        val metrics = resources.displayMetrics
-        val w = metrics.widthPixels / 2
-        val h = metrics.heightPixels / 2
-        val dpi = metrics.densityDpi
-
-        imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "ScreenCapture", w, h, dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface, null, null
-        )
-
-        imageReader?.setOnImageAvailableListener({ reader ->
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            val now = System.currentTimeMillis()
-            if (now - lastFrameTime > 400) {
-                lastFrameTime = now
-                try {
-                    val planes = image.planes
-                    val buffer = planes[0].buffer
-                    val pixelStride = planes[0].pixelStride
-                    val rowStride = planes[0].rowStride
-                    val rowPadding = rowStride - pixelStride * w
-                    var bitmap = Bitmap.createBitmap(w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888)
-                    bitmap.copyPixelsFromBuffer(buffer)
-                    bitmap = Bitmap.createBitmap(bitmap, 0, 0, w, h)
-                    val baos = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 30, baos)
-                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                    webView.post {
-                        webView.evaluateJavascript("receiveFrame('$b64')", null)
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                } finally {
-                    image.close()
-                }
-            } else {
-                image.close()
-            }
+    private fun capture() {
+        val m = resources.displayMetrics
+        val w = maxOf(1, m.widthPixels / 4)
+        val hh = maxOf(1, m.heightPixels / 4)
+        ir = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 1)
+        vd = mp?.createVirtualDisplay("ScreenCapture", w, hh, m.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir?.surface, null, null)
+        ir?.setOnImageAvailableListener({ r ->
+            try { r.acquireLatestImage()?.close() } catch (_: Exception) {}
         }, null)
     }
 
-    inner class WebAppInterface {
-        @JavascriptInterface
-        fun closeOverlay() { stopSelf() }
+    private fun minimize() {
+        if (minimized) return
+        minimized = true
+        val d = resources.displayMetrics.density
+        pParams.width = (64 * d).toInt()
+        pParams.height = (64 * d).toInt()
+        wm.updateViewLayout(panel, pParams)
+        panel.evaluateJavascript("setMinimized(true)", null)
+    }
 
-        @JavascriptInterface
-        fun closeMenu() { if (menuOpen) toggleMenu() }
+    private fun expand() {
+        if (!minimized) return
+        minimized = false
+        val d = resources.displayMetrics.density
+        val sw = resources.displayMetrics.widthPixels
+        pParams.width = minOf((310 * d).toInt(), sw - (24 * d).toInt())
+        pParams.height = (460 * d).toInt()
+        wm.updateViewLayout(panel, pParams)
+        panel.evaluateJavascript("setMinimized(false)", null)
+    }
 
-        // Контракт с платформой: FEN текущей позиции + контекст
-        @JavascriptInterface
-        fun postFen(fen: String, context: String) {
-            webView.post {
-                webView.evaluateJavascript(
-                    "window.setFen && window.setFen('$fen', '$context')", null
-                )
+    private fun startCal() {
+        minimize()
+        aParams.flags = aParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        wm.updateViewLayout(arrows, aParams)
+        arrows.evaluateJavascript("startCalibration()", null)
+    }
+
+    private fun finishCal(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
+        if (w <= 50 || hh <= 50 || vw <= 0 || vh <= 0) return
+        aParams.flags = aParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        wm.updateViewLayout(arrows, aParams)
+        val script = String.format(Locale.US, "setBoardRect(%.5f,%.5f,%.5f,%.5f)",
+            x.toFloat() / vw, y.toFloat() / vh, w.toFloat() / vw, hh.toFloat() / vh)
+        savedScript = script
+        arrows.evaluateJavascript(script, null)
+        expand()
+        panel.evaluateJavascript("onCalibrated && onCalibrated()", null)
+    }
+
+    inner class Bridge {
+        @JavascriptInterface fun closeOverlay() { h.post { stopSelf() } }
+        @JavascriptInterface fun movePanel(dx: Int, dy: Int) {
+            h.post { pParams.x += dx; pParams.y += dy; wm.updateViewLayout(panel, pParams) }
+        }
+        @JavascriptInterface fun minimizePanel() { h.post { minimize() } }
+        @JavascriptInterface fun expandPanel() { h.post { expand() } }
+        @JavascriptInterface fun startCalibration() { h.post { startCal() } }
+        @JavascriptInterface fun finishCalibration(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
+            h.post { finishCal(x, y, w, hh, vw, vh) }
+        }
+        @JavascriptInterface fun sendArrows(json: String, flip: Boolean) {
+            h.post {
+                val s = json.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+                arrows.evaluateJavascript("setArrows('$s', $flip)", null)
             }
         }
-
-        // Тренер включает/выключает режим: true / false / null (снять override)
-        @JavascriptInterface
-        fun postTrainingOverride(value: String) {
-            webView.post {
-                webView.evaluateJavascript(
-                    "window.setTrainingOverride && window.setTrainingOverride($value)", null
-                )
-            }
+        @JavascriptInterface fun clearArrows() {
+            h.post { arrows.evaluateJavascript("clearArrows()", null) }
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        mediaProjection?.stop()
-        virtualDisplay?.release()
-        imageReader?.close()
-        if (::webView.isInitialized) windowManager.removeView(webView)
-        if (::fab.isInitialized) windowManager.removeView(fab)
+        mp?.stop()
+        vd?.release()
+        ir?.close()
+        if (::arrows.isInitialized) wm.removeView(arrows)
+        if (::panel.isInitialized) wm.removeView(panel)
     }
 
-    override fun onBind(intent: Intent?): IBinder? = nul
+    override fun onBind(intent: Intent?): IBinder? = null
+}
