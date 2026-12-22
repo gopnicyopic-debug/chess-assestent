@@ -11,6 +11,7 @@ import android.media.projection.*
 import android.os.*
 import android.util.Base64
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.webkit.*
 import androidx.core.app.NotificationCompat
@@ -30,8 +31,11 @@ class OverlayService : Service() {
     private var savedScript: String? = null
     private var lastFrame: Bitmap? = null
     private var streaming = false
-    private var lastFrameTime = 0L
+    private var lastPush = 0L
     private var forceFrame = false
+    private var waitingClean = false
+    private var cleanForce = false
+    private var hideAt = 0L
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -53,8 +57,11 @@ class OverlayService : Service() {
         makeArrows()
         makePanel()
         capture()
-        streaming = true
-        forceFrame = true
+        h.postDelayed({
+            if (!minimized) minimize()
+            streaming = true
+            forceFrame = true
+        }, 1200)
         return START_STICKY
     }
 
@@ -146,31 +153,57 @@ class OverlayService : Service() {
 
         ir?.setOnImageAvailableListener({ r ->
             val image = try { r.acquireLatestImage() } catch (_: Exception) { null }
-                ?: return@setOnImageAvailableListener
+            if (image == null) return@setOnImageAvailableListener
             try {
                 val now = System.currentTimeMillis()
-                val forced = forceFrame
-                val need = (streaming && now - lastFrameTime > 1100) || forced
-                if (need) {
-                    forceFrame = false
-                    lastFrameTime = now
-                    val planes = image.planes
-                    val buffer = planes[0].buffer
-                    val ps = planes[0].pixelStride
-                    val rs = planes[0].rowStride
-                    val pad = rs - ps * w
-                    var bmp = Bitmap.createBitmap(w + pad / ps, hh, Bitmap.Config.ARGB_8888)
-                    bmp.copyPixelsFromBuffer(buffer)
-                    if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
-                    lastFrame?.recycle()
-                    lastFrame = bmp
-                    if (streaming) pushFrame(bmp, forced)
+                if (streaming && !minimized) {
+                    if (!waitingClean && (now - lastPush > 700 || forceFrame)) {
+                        val f = forceFrame
+                        forceFrame = false
+                        requestCleanFrame(f)
+                    }
+                    if (waitingClean && now - hideAt > 30) {
+                        waitingClean = false
+                        lastPush = now
+                        val f = cleanForce
+                        cleanForce = false
+                        val planes = image.planes
+                        val buffer = planes[0].buffer
+                        val ps = planes[0].pixelStride
+                        val rs = planes[0].rowStride
+                        val pad = rs - ps * w
+                        var bmp = Bitmap.createBitmap(w + pad / ps, hh, Bitmap.Config.ARGB_8888)
+                        bmp.copyPixelsFromBuffer(buffer)
+                        if (pad > 0) bmp = Bitmap.createBitmap(bmp, 0, 0, w, hh)
+                        lastFrame?.recycle()
+                        lastFrame = bmp
+                        pushFrame(bmp, f)
+                        h.post { arrows.visibility = View.VISIBLE }
+                    }
                 }
             } catch (_: Exception) {
             } finally {
                 image.close()
             }
         }, null)
+    }
+
+    private fun requestCleanFrame(force: Boolean) {
+        if (waitingClean) {
+            cleanForce = cleanForce || force
+            return
+        }
+        waitingClean = true
+        cleanForce = force
+        hideAt = System.currentTimeMillis()
+        h.post { arrows.visibility = View.INVISIBLE }
+        h.postDelayed({
+            if (waitingClean) {
+                waitingClean = false
+                cleanForce = false
+                h.post { arrows.visibility = View.VISIBLE }
+            }
+        }, 500)
     }
 
     private fun pushFrame(bmp: Bitmap, force: Boolean) {
@@ -205,6 +238,7 @@ class OverlayService : Service() {
 
     private fun startCal() {
         minimize()
+        streaming = false
         aParams.flags = aParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         wm.updateViewLayout(arrows, aParams)
         arrows.evaluateJavascript("startCalibration()", null)
@@ -221,8 +255,11 @@ class OverlayService : Service() {
         val script = String.format(Locale.US, "setBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh)
         savedScript = script
         arrows.evaluateJavascript(script, null)
-        expand()
+        panel.evaluateJavascript(String.format(Locale.US,
+            "setPanelBoardRect(%.5f,%.5f,%.5f,%.5f)", nx, ny, nw, nh), null)
         panel.evaluateJavascript("onCalibrated && onCalibrated()", null)
+        streaming = true
+        forceFrame = true
     }
 
     inner class Bridge {
@@ -230,8 +267,19 @@ class OverlayService : Service() {
         @JavascriptInterface fun movePanel(dx: Int, dy: Int) {
             h.post { pParams.x += dx; pParams.y += dy; wm.updateViewLayout(panel, pParams) }
         }
-        @JavascriptInterface fun minimizePanel() { h.post { minimize() } }
-        @JavascriptInterface fun expandPanel() { h.post { expand() } }
+        @JavascriptInterface fun minimizePanel() {
+            h.post {
+                minimize()
+                streaming = true
+                forceFrame = true
+            }
+        }
+        @JavascriptInterface fun expandPanel() {
+            h.post {
+                expand()
+                streaming = false
+            }
+        }
         @JavascriptInterface fun startCalibration() { h.post { startCal() } }
         @JavascriptInterface fun finishCalibration(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
             h.post { finishCal(x, y, w, hh, vw, vh) }
@@ -248,12 +296,24 @@ class OverlayService : Service() {
         @JavascriptInterface fun setFlip(flip: Boolean) {
             h.post { arrows.evaluateJavascript("setFlip($flip)", null) }
         }
-        @JavascriptInterface fun startVision() { h.post { streaming = true } }
+        @JavascriptInterface fun showToast(msg: String) {
+            h.post {
+                val s = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+                arrows.evaluateJavascript("showToast('$s')", null)
+            }
+        }
+        @JavascriptInterface fun startVision() {
+            h.post {
+                streaming = true
+                forceFrame = true
+            }
+        }
         @JavascriptInterface fun stopVision() { h.post { streaming = false } }
         @JavascriptInterface fun autoCalibrate() {
             h.post {
-                forceFrame = true
+                minimize()
                 streaming = true
+                forceFrame = true
             }
         }
         @JavascriptInterface fun applyBoardRect(x: Float, y: Float, w: Float, hh: Float, flip: Boolean) {
