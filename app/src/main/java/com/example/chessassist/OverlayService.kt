@@ -226,5 +226,4 @@ class OverlayService : Service() {
         if (::fab.isInitialized) windowManager.removeView(fab)
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-}
+    override fun onBind(intent: Intent?): IBinder? = nul
