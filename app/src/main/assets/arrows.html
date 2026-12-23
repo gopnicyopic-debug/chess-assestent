@@ -92,8 +92,8 @@ function drawToast(text) {
 function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
   const ang = Math.atan2(y2 - y1, x2 - x1);
   const dist = Math.hypot(x2 - x1, y2 - y1);
-  const headLen = Math.max(lw * 2.6, Math.min(dist * 0.42, lw * 3.8));
-  const headWid = lw * 1.75;
+  const headLen = Math.max(lw * 2.2, Math.min(dist * 0.35, lw * 3.0));
+  const headWid = lw * 1.4;
 
   const shaftEndX = x2 - Math.cos(ang) * headLen * 0.78;
   const shaftEndY = y2 - Math.sin(ang) * headLen * 0.78;
@@ -114,36 +114,36 @@ function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = lw + 6;
+  ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.lineWidth = lw + 4;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(shaftEndX, shaftEndY);
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(x2 + Math.cos(ang) * 3, y2 + Math.sin(ang) * 3);
-  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 4, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 4);
-  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 4, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 4);
+  ctx.moveTo(x2 + Math.cos(ang) * 2, y2 + Math.sin(ang) * 2);
+  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 3, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 3);
+  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 3, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 3);
   ctx.closePath();
   ctx.fill();
 
   if (primary) {
     ctx.fillStyle = 'rgba(45,40,36,0.42)';
     ctx.beginPath();
-    ctx.arc(x1, y1, lw * 1.15, 0, Math.PI * 2);
+    ctx.arc(x1, y1, lw * 1.0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(255,255,255,0.32)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(x1, y1, lw * 1.15, 0, Math.PI * 2);
+    ctx.arc(x1, y1, lw * 1.0, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.fillStyle = 'rgba(70,170,255,0.55)';
     ctx.beginPath();
-    ctx.arc(x1, y1, lw * 0.62, 0, Math.PI * 2);
+    ctx.arc(x1, y1, lw * 0.55, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -194,7 +194,7 @@ function draw() {
     const by = boardRect.y * canvas.height;
     const bw = boardRect.w * canvas.width;
     const bh = boardRect.h * canvas.height;
-    const baseLw = Math.max(12, Math.min(bw, bh) / 21);
+    const baseLw = Math.max(8, Math.min(bw, bh) / 34);
 
     for (let i = Math.min(2, arrows.length - 1); i >= 0; i--) {
       const mv = arrows[i];
