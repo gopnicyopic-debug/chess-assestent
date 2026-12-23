@@ -203,9 +203,7 @@ flipChk.onchange = function () {
 };
 
 autoColorChk.onchange = function () {
-  if (!this.checked) {
-    updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (вручную)');
-  }
+  if (!this.checked) updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (вручную)');
 };
 
 const autoVisionChk = document.getElementById('autoVision');
@@ -416,6 +414,27 @@ function boardFromChess(g) {
   return rows.join('/');
 }
 
+function validateBoardStr(boardStr) {
+  if (!boardStr) return false;
+  let wK = 0, bK = 0, wP = 0, bP = 0, wN = 0, bN = 0, wB = 0, bB = 0, wR = 0, bR = 0, wQ = 0, bQ = 0;
+  for (let i = 0; i < boardStr.length; i++) {
+    const ch = boardStr[i];
+    if (ch === 'K') wK++; else if (ch === 'k') bK++;
+    else if (ch === 'P') wP++; else if (ch === 'p') bP++;
+    else if (ch === 'N') wN++; else if (ch === 'n') bN++;
+    else if (ch === 'B') wB++; else if (ch === 'b') bB++;
+    else if (ch === 'R') wR++; else if (ch === 'r') bR++;
+    else if (ch === 'Q') wQ++; else if (ch === 'q') bQ++;
+  }
+  if (wK !== 1 || bK !== 1) return false;
+  if (wP > 8 || bP > 8) return false;
+  if (wN > 2 || bN > 2) return false;
+  if (wB > 2 || bB > 2) return false;
+  if (wR > 2 || bR > 2) return false;
+  if (wQ > 1 || bQ > 1) return false;
+  return true;
+}
+
 function findLegalMoveToBoard(targetBoard) {
   if (!chessGame) return null;
   function attempt(g) {
@@ -445,8 +464,14 @@ function findLegalMoveToBoard(targetBoard) {
 }
 
 function syncGameWithBoard(newBoardStr) {
+  if (newBoardStr === INIT_BOARD) {
+    chessGame = new Chess();
+    trackedBoardStr = INIT_BOARD;
+    sideToMove = 'w';
+    return true;
+  }
   if (!trackedBoardStr) {
-    let initTurn = newBoardStr === INIT_BOARD ? 'w' : (flip ? 'b' : 'w');
+    let initTurn = flip ? 'b' : 'w';
     try { chessGame = new Chess(newBoardStr + ' ' + initTurn + ' - - 0 1'); trackedBoardStr = newBoardStr; sideToMove = initTurn; }
     catch (e) { chessGame = new Chess(); trackedBoardStr = INIT_BOARD; sideToMove = 'w'; }
     return true;
@@ -457,7 +482,6 @@ function syncGameWithBoard(newBoardStr) {
     try { chessGame.move(found); trackedBoardStr = newBoardStr; sideToMove = chessGame.turn(); return true; } catch (e) {}
   }
   let inferredTurn = sideToMove === 'w' ? 'b' : 'w';
-  if (newBoardStr === INIT_BOARD) inferredTurn = 'w';
   try { chessGame = new Chess(newBoardStr + ' ' + inferredTurn + ' - - 0 1'); } catch (e) { chessGame = new Chess(); }
   trackedBoardStr = newBoardStr;
   sideToMove = inferredTurn;
@@ -582,7 +606,7 @@ function heuristicType(mask, N, count) {
   }
   if (maxX < 0) return 'p';
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  const hN = bh / N;
+  const wN = bw / N, hN = bh / N;
   let symDiff = 0, symTot = 0;
   for (let j = minY; j <= maxY; j++) for (let i = minX; i <= maxX; i++) {
     const mir = (minX + maxX) - i;
@@ -600,7 +624,8 @@ function heuristicType(mask, N, count) {
     if (has) { topCount++; if (!inRun) { peaks++; inRun = true; } } else inRun = false;
   }
   const topPeakW = topCount / Math.max(1, bw);
-  if (hN < 0.62) return 'p';
+
+  if (hN < 0.68 && sym > 0.82 && peaks <= 1) return 'p';
   if (sym < 0.78) return 'n';
   if (peaks >= 2) {
     const midStart = Math.floor(rowCounts.length * 0.35);
@@ -689,35 +714,21 @@ function buildBoardFromCells(cells, flipVal) {
   return rows.join('/');
 }
 
-function detectPlayerIsBlack(cells) {
-  let topW = 0, topB = 0, botW = 0, botB = 0;
-  for (let sr = 0; sr < 8; sr++) for (let sc = 0; sc < 8; sc++) {
-    const c = cells[sr][sc];
-    if (!c || c.empty) continue;
-    if (sr <= 1) { if (c.color === 'w') topW++; else topB++; }
-    if (sr >= 6) { if (c.color === 'w') botW++; else botB++; }
-  }
-  if (botW + botB < 2) return { detected: false, isBlack: false };
-  if (Math.abs(botB - botW) < 2) return { detected: false, isBlack: false };
-  return { detected: true, isBlack: botB > botW };
-}
-
-/* Проверка начальной позиции по занятости+цвету (без piece types) */
-function isInitialSetup(cells, flipVal) {
+function detectInitialSetup(cells) {
+  let topOcc = 0, botOcc = 0, midOcc = 0, topW = 0, topB = 0, botW = 0, botB = 0;
   for (let sr = 0; sr < 8; sr++) {
     for (let sc = 0; sc < 8; sc++) {
       const c = cells[sr][sc];
-      const rank = flipVal ? (sr + 1) : (8 - sr);
-      const shouldBeEmpty = (rank >= 3 && rank <= 6);
-      if (shouldBeEmpty) { if (!c.empty) return false; }
-      else {
-        if (c.empty) return false;
-        const expectedColor = (rank === 1 || rank === 2) ? 'w' : 'b';
-        if (c.color !== expectedColor) return false;
-      }
+      if (!c || c.empty) continue;
+      if (sr <= 1) { topOcc++; if (c.color === 'w') topW++; else topB++; }
+      else if (sr >= 6) { botOcc++; if (c.color === 'w') botW++; else botB++; }
+      else midOcc++;
     }
   }
-  return true;
+  if (midOcc > 4) return { isInit: false };
+  if (topOcc < 12 || botOcc < 12) return { isInit: false };
+  const bottomWhite = botW > botB;
+  return { isInit: true, flip: !bottomWhite };
 }
 
 function getBoardSig(P, rect) {
@@ -837,23 +848,54 @@ function processAuto(img, force) {
     try { localStorage.removeItem('tpl_v3'); } catch (e) {}
   }
 
-  if (autoColorChk.checked) {
-    const resColor = detectPlayerIsBlack(cells);
-    if (resColor.detected && resColor.isBlack !== flip) {
-      applyFlip(resColor.isBlack, 'авто');
-      Android.showToast('Вы играете за ' + (resColor.isBlack ? 'ЧЁРНЫХ' : 'БЕЛЫХ'));
-      return;
+  // 1. Проверяем начальную расстановку -> сразу учим шаблоны и точный FEN
+  const init = detectInitialSetup(cells);
+  if (init.isInit) {
+    if (autoColorChk.checked && flip !== init.flip) {
+      applyFlip(init.flip, 'старт');
     }
-    updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (авто)');
+    if (!templates || templates.sig !== sigNow) {
+      captureTemplatesFromInit(cells, flip, sigNow);
+    }
+    if (stableBoardStr !== INIT_BOARD || stableFen.indexOf(INIT_BOARD) !== 0) {
+      stableBoardStr = INIT_BOARD;
+      chessGame = new Chess();
+      trackedBoardStr = INIT_BOARD;
+      sideToMove = 'w';
+      stableFen = INIT_BOARD + ' w KQkq - 0 1';
+      document.getElementById('fen').value = stableFen;
+      Android.clearArrows();
+      updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (старт)');
+      userColor = flip ? 'b' : 'w';
+      status('Начальная позиция. Ваш ход — считаю...');
+      analyzeFenInternal(stableFen, false);
+    }
+    return;
   }
 
-  // Авто-захват шаблонов по начальной позиции (занятость+цвет)
-  if (!templates && isInitialSetup(cells, flip)) {
-    captureTemplatesFromInit(cells, flip, sigNow);
+  // 2. Автоопределение цвета на не-начальной позиции
+  if (autoColorChk.checked) {
+    const botW = countColor(cells, 6, 7, 'w');
+    const botB = countColor(cells, 6, 7, 'b');
+    if (botW + botB >= 2 && Math.abs(botB - botW) >= 2) {
+      const isBlack = botB > botW;
+      if (isBlack !== flip) {
+        applyFlip(isBlack, 'авто');
+        Android.showToast('Вы играете за ' + (isBlack ? 'ЧЁРНЫХ' : 'БЕЛЫХ'));
+        return;
+      }
+      updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (авто)');
+    }
   }
 
   const boardStr = buildBoardFromCells(cells, flip);
   if (!boardStr) return;
+
+  if (!validateBoardStr(boardStr)) {
+    Android.clearArrows();
+    status('Фигуры распознаны неверно. Нажми «Запомнить фигуры» или начни партию с начала.');
+    return;
+  }
 
   if (boardStr !== lastSeenBoardStr) { lastSeenBoardStr = boardStr; lastSeenTs = now; return; }
   if (now - lastSeenTs < 120) return;
@@ -864,15 +906,29 @@ function processAuto(img, force) {
   if (!changed) return;
 
   sideToMove = chessGame ? chessGame.turn() : sideToMove;
-  stableFen = boardStr + ' ' + sideToMove + ' - - 0 1';
+  stableFen = boardStr + ' ' + sideToMove + ' KQkq - 0 1';
   document.getElementById('fen').value = stableFen;
 
   Android.clearArrows();
 
   userColor = flip ? 'b' : 'w';
-  if (sideToMove !== userColor) { status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду ваш ход...'); return; }
+  if (sideToMove !== userColor) {
+    status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду ваш ход...');
+    return;
+  }
   status('Ваш ход (' + (sideToMove === 'w' ? 'белые' : 'чёрные') + '). Считаю...');
   analyzeFenInternal(stableFen, false);
+}
+
+function countColor(cells, srFrom, srTo, color) {
+  let n = 0;
+  for (let sr = srFrom; sr <= srTo; sr++) {
+    for (let sc = 0; sc < 8; sc++) {
+      const c = cells[sr][sc];
+      if (c && !c.empty && c.color === color) n++;
+    }
+  }
+  return n;
 }
 
 loadSelectedEngine();
