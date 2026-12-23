@@ -481,11 +481,9 @@ function syncGameWithBoard(newBoardStr) {
   if (found) {
     try { chessGame.move(found); trackedBoardStr = newBoardStr; sideToMove = chessGame.turn(); return true; } catch (e) {}
   }
-  let inferredTurn = sideToMove === 'w' ? 'b' : 'w';
-  try { chessGame = new Chess(newBoardStr + ' ' + inferredTurn + ' - - 0 1'); } catch (e) { chessGame = new Chess(); }
-  trackedBoardStr = newBoardStr;
-  sideToMove = inferredTurn;
-  return true;
+  // Не угадываем ход и не создаём новую партию при ошибке распознавания.
+  // Иначе случайная ошибка камеры превращается в ложную позицию для движка.
+  return false;
 }
 
 async function analyzeFenInternal(fen, manual) {
@@ -862,7 +860,7 @@ function processAuto(img, force) {
       chessGame = new Chess();
       trackedBoardStr = INIT_BOARD;
       sideToMove = 'w';
-      stableFen = INIT_BOARD + ' w KQkq - 0 1';
+      stableFen = chessGame.fen();
       document.getElementById('fen').value = stableFen;
       Android.clearArrows();
       updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (старт)');
@@ -898,15 +896,18 @@ function processAuto(img, force) {
   }
 
   if (boardStr !== lastSeenBoardStr) { lastSeenBoardStr = boardStr; lastSeenTs = now; return; }
-  if (now - lastSeenTs < 120) return;
+  if (now - lastSeenTs < 350) return;
   if (boardStr === stableBoardStr) return;
-  stableBoardStr = boardStr;
-
   const changed = syncGameWithBoard(boardStr);
-  if (!changed) return;
+  if (!changed) {
+    status('Позиция изменилась, но ход не подтверждён. Жду корректное распознавание...');
+    return;
+  }
 
+  stableBoardStr = boardStr;
   sideToMove = chessGame ? chessGame.turn() : sideToMove;
-  stableFen = boardStr + ' ' + sideToMove + ' KQkq - 0 1';
+  // Берём FEN из chess.js: права рокировки и счётчики не подменяются.
+  stableFen = chessGame ? chessGame.fen() : (boardStr + ' ' + sideToMove + ' - - 0 1');
   document.getElementById('fen').value = stableFen;
 
   Android.clearArrows();
