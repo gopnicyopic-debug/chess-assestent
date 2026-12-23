@@ -13,14 +13,16 @@
   #dragBar { display: flex; align-items: center; height: 44px; padding: 0 10px; background: #241b44; touch-action: none; flex-shrink: 0; }
   #titleArea { flex: 1; height: 100%; display: flex; align-items: center; font-weight: bold; font-size: 14px; color: #b9a8ff; touch-action: none; }
   .winbtn { width: 36px; height: 36px; margin-left: 6px; border: none; border-radius: 10px; background: #3a2a70; color: #fff; font-size: 16px; font-weight: bold; line-height: 1; }
-  #content { padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+  #content { padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
   input[type=range] { width: 100%; }
-  input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 10px; }
-  select { background: #2b2b45; color: #fff; border: 1px solid #4a00e0; border-radius: 8px; padding: 6px; font-size: 11px; max-width: 190px; }
-  button { padding: 9px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 12px; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 7px; border-radius: 10px; border: 1px solid #4a00e0; background: #2b2b45; color: #fff; font-size: 10px; }
+  button { padding: 8px; background: #7055e6; color: #fff; border: none; border-radius: 10px; font-weight: bold; font-size: 11px; }
   button.ghost { background: #2b2b45; }
-  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 34px; line-height: 1.3; }
+  .chipGroup { display: flex; gap: 3px; flex: 1; justify-content: flex-end; }
+  .chip { padding: 5px 7px; background: #2b2b45; color: #ccc; border-radius: 6px; font-size: 10px; font-weight: bold; cursor: pointer; }
+  .chip.active { background: #7055e6; color: #fff; }
+  #status { font-size: 11px; color: #00e676; text-align: center; min-height: 30px; line-height: 1.3; }
   #engineStatus { font-size: 11px; color: #ffd60a; text-align: center; }
   #a11yState { flex: 1; font-size: 11px; text-align: center; color: #ffd60a; }
   #colorState { font-size: 11px; color: #7fd7ff; text-align: center; }
@@ -28,16 +30,13 @@
 </style>
 </head>
 <body>
-
 <div id="mini">♞</div>
-
 <div id="card">
   <div id="dragBar">
     <div id="titleArea">♞ Ассистент</div>
     <button class="winbtn" onclick="Android.minimizePanel()">—</button>
     <button class="winbtn" onclick="Android.closeOverlay()">✕</button>
   </div>
-
   <div id="content">
     <div id="engineStatus">Движок: загрузка...</div>
     <div id="colorState">Цвет: определяется...</div>
@@ -45,26 +44,26 @@
 
     <div class="row">
       <span>Движок</span>
-      <select id="engineSel">
-        <option value="sf10" selected>Stockfish 10 (быстрый)</option>
-        <option value="sf16">Stockfish 16 NNUE</option>
-        <option value="sf18">Stockfish 18 (CDN/16)</option>
-        <option value="sf19">Stockfish 19 (CDN/16)</option>
-      </select>
+      <div id="engBtns" class="chipGroup">
+        <div class="chip active" data-v="sf10">SF10</div>
+        <div class="chip" data-v="sf16">SF16</div>
+        <div class="chip" data-v="sf18">SF18</div>
+        <div class="chip" data-v="sf19">SF19</div>
+      </div>
     </div>
 
     <div class="row">
       <span>ELO: <b id="eloVal">2000</b></span>
-      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:145px">
+      <input type="range" id="elo" min="100" max="3200" step="100" value="2000" style="width:130px">
     </div>
 
     <div class="row">
       <span>Режим</span>
-      <select id="mode">
-        <option value="sport">Спорт (0.12с)</option>
-        <option value="medium" selected>Средний (0.4с)</option>
-        <option value="deep">Глубокий (1.2с)</option>
-      </select>
+      <div id="modeBtns" class="chipGroup">
+        <div class="chip" data-v="sport">0.12с</div>
+        <div class="chip active" data-v="medium">0.4с</div>
+        <div class="chip" data-v="deep">1.2с</div>
+      </div>
     </div>
 
     <div class="row">
@@ -89,8 +88,9 @@
     <input type="text" id="fen" placeholder="FEN (вручную, если нужно)" />
 
     <div class="row">
-      <button style="flex:2" onclick="analyzeManual()">Анализ FEN</button>
-      <button class="ghost" style="flex:1" onclick="Android.clearArrows()">Стрелки ✕</button>
+      <button style="flex:1" onclick="analyzeManual()">Анализ FEN</button>
+      <button style="flex:1" onclick="captureTemplatesManual()">Запомнить фигуры</button>
+      <button class="ghost" style="flex:0.6" onclick="Android.clearArrows()">✕</button>
     </div>
 
     <div id="status">Сверни панель (—), чтобы ассистент видел доску.</div>
@@ -113,7 +113,6 @@ let manualModeUntil = 0;
 let frameCount = 0;
 
 function status(t) { document.getElementById('status').textContent = t; }
-
 function updateColorLabel(txt) { document.getElementById('colorState').textContent = txt; }
 
 window.setMinimized = function (val) {
@@ -171,22 +170,14 @@ function attachDrag(el, onTap) {
     if (!moved && onTap) onTap();
   }, { passive: false });
 }
-
 attachDrag(document.getElementById('titleArea'));
 attachDrag(document.getElementById('mini'), function () { Android.expandPanel(); });
 
 const eloInput = document.getElementById('elo');
 const eloVal = document.getElementById('eloVal');
-eloInput.oninput = function () {
-  eloVal.textContent = this.value;
-  localStorage.setItem('elo', this.value);
-};
+eloInput.oninput = function () { eloVal.textContent = this.value; localStorage.setItem('elo', this.value); };
 eloInput.value = localStorage.getItem('elo') || 2000;
 eloVal.textContent = eloInput.value;
-
-const modeSel = document.getElementById('mode');
-modeSel.value = localStorage.getItem('mode') || 'medium';
-modeSel.onchange = function () { localStorage.setItem('mode', this.value); };
 
 const flipChk = document.getElementById('flip');
 const autoColorChk = document.getElementById('autoColor');
@@ -211,18 +202,40 @@ flipChk.onchange = function () {
   applyFlip(this.checked, 'вручную');
 };
 
-const autoVisionChk = document.getElementById('autoVision');
-autoVisionChk.onchange = function () {
-  if (this.checked) Android.startVision();
-  else Android.stopVision();
+autoColorChk.onchange = function () {
+  if (!this.checked) {
+    updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (вручную)');
+  }
 };
 
-const engineSel = document.getElementById('engineSel');
-engineSel.value = localStorage.getItem('engineSel') || 'sf10';
-engineSel.onchange = function () {
-  localStorage.setItem('engineSel', this.value);
+const autoVisionChk = document.getElementById('autoVision');
+autoVisionChk.onchange = function () { if (this.checked) Android.startVision(); else Android.stopVision(); };
+
+let currentEngine = localStorage.getItem('engineSel') || 'sf10';
+let currentMode = localStorage.getItem('mode') || 'medium';
+
+function setupChipGroup(id, current, onSelect) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.querySelectorAll('.chip').forEach(function (chip) {
+    chip.classList.toggle('active', chip.dataset.v === current);
+    chip.onclick = function () {
+      el.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('active'); });
+      this.classList.add('active');
+      onSelect(this.dataset.v);
+    };
+  });
+}
+
+setupChipGroup('engBtns', currentEngine, function (v) {
+  currentEngine = v;
+  localStorage.setItem('engineSel', v);
   loadSelectedEngine();
-};
+});
+setupChipGroup('modeBtns', currentMode, function (v) {
+  currentMode = v;
+  localStorage.setItem('mode', v);
+});
 
 function refreshA11y() {
   try {
@@ -235,38 +248,13 @@ function refreshA11y() {
 setInterval(refreshA11y, 2000);
 refreshA11y();
 
-/* =============== Движки =============== */
-let engine = null;
-let engineReady = false;
-let hasUciElo = false;
-let currentReq = null;
-let queuedReq = null;
-
+/* Движки */
+let engine = null, engineReady = false, hasUciElo = false, currentReq = null, queuedReq = null;
 const ENGINES = {
-  sf10: {
-    urls: ['https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
-           'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'],
-    label: 'Stockfish 10',
-    timeout: 22000
-  },
-  sf16: {
-    urls: ['https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
-    label: 'Stockfish 16 NNUE',
-    timeout: 50000
-  },
-  sf18: {
-    urls: ['https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js',
-           'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
-    label: 'Stockfish 18 (fallback 16)',
-    timeout: 50000
-  },
-  sf19: {
-    urls: ['https://cdn.jsdelivr.net/npm/stockfish@19.0.0/src/stockfish-nnue-19-single.js',
-           'https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js',
-           'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'],
-    label: 'Stockfish 19/18 (fallback 16)',
-    timeout: 50000
-  }
+  sf10: { urls: ['https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js', 'https://unpkg.com/stockfish.js@10.0.2/stockfish.js'], label: 'Stockfish 10', timeout: 22000 },
+  sf16: { urls: ['https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'], label: 'Stockfish 16 NNUE', timeout: 50000 },
+  sf18: { urls: ['https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js', 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'], label: 'Stockfish 18/16', timeout: 50000 },
+  sf19: { urls: ['https://cdn.jsdelivr.net/npm/stockfish@19.0.0/src/stockfish-nnue-19-single.js', 'https://cdn.jsdelivr.net/npm/stockfish@18.0.0/src/stockfish-nnue-18-single.js', 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js'], label: 'Stockfish 19/16', timeout: 50000 }
 };
 
 async function tryLoad(url, timeoutMs) {
@@ -275,35 +263,24 @@ async function tryLoad(url, timeoutMs) {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   const txt = await resp.text();
-
   st.textContent = 'Движок: запуск...';
   const base = url.slice(0, url.lastIndexOf('/') + 1);
   const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
   const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
-
   worker.onmessage = function (e) {
     const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
     d.split('\n').forEach(onLine);
   };
-
   engine = worker;
   engineReady = false;
   hasUciElo = false;
   worker.postMessage('uci');
-
-  const retry = setInterval(function () {
-    if (engineReady) { clearInterval(retry); return; }
-    worker.postMessage('uci');
-  }, 800);
+  const retry = setInterval(function () { if (engineReady) { clearInterval(retry); return; } worker.postMessage('uci'); }, 800);
   setTimeout(function () { clearInterval(retry); }, 8000);
-
   const ok = await new Promise(function (res) {
-    const t = setInterval(function () {
-      if (engineReady) { clearInterval(t); res(true); }
-    }, 50);
+    const t = setInterval(function () { if (engineReady) { clearInterval(t); res(true); } }, 50);
     setTimeout(function () { clearInterval(t); res(false); }, timeoutMs);
   });
-
   if (!ok) throw new Error('timeout');
   worker.postMessage('setoption name MultiPV value 3');
   worker.postMessage('isready');
@@ -311,26 +288,21 @@ async function tryLoad(url, timeoutMs) {
 
 async function loadSelectedEngine() {
   const st = document.getElementById('engineStatus');
-  const key = engineSel.value;
-  const cfg = ENGINES[key];
+  const cfg = ENGINES[currentEngine];
   if (engine) { try { engine.terminate(); } catch (_) {} }
-  engine = null;
-  engineReady = false;
+  engine = null; engineReady = false;
   if (currentReq) { clearTimeout(currentReq.timer); currentReq.resolve(null); currentReq = null; }
   if (queuedReq) { queuedReq.resolve(null); queuedReq = null; }
-
   for (let i = 0; i < cfg.urls.length; i++) {
     try {
       await tryLoad(cfg.urls[i], cfg.timeout);
-      const isFallback = i > 0;
-      st.textContent = 'Движок готов (' + (isFallback ? 'SF16 fallback' : cfg.label) + ')';
+      st.textContent = 'Движок готов (' + (i > 0 ? 'fallback SF16' : cfg.label) + ')';
       st.style.color = '#00e676';
       return;
     } catch (e) {
       console.log('load fail', cfg.urls[i], e);
       if (engine) { try { engine.terminate(); } catch (_) {} }
-      engine = null;
-      engineReady = false;
+      engine = null; engineReady = false;
     }
   }
   st.textContent = 'Движок не загрузился';
@@ -341,14 +313,10 @@ function onLine(line) {
   if (line.indexOf('option name UCI_Elo') >= 0) hasUciElo = true;
   if (line.indexOf('uciok') >= 0 || line.indexOf('readyok') >= 0) { engineReady = true; return; }
   if (!currentReq) return;
-
   if (line.indexOf('info') === 0 && line.indexOf(' multipv ') >= 0) {
     const mMulti = line.match(/ multipv (\d+)/);
     const mPv = line.match(/ pv (\S+)/);
-    if (mMulti && mPv) {
-      const idx = parseInt(mMulti[1], 10);
-      currentReq.cands[idx] = mPv[1];
-    }
+    if (mMulti && mPv) currentReq.cands[parseInt(mMulti[1], 10)] = mPv[1];
   }
   if (line.indexOf('bestmove') === 0) finishReq(currentReq);
 }
@@ -361,56 +329,34 @@ function applyElo(elo) {
     engine.postMessage('setoption name Skill Level value 20');
   } else {
     if (hasUciElo) engine.postMessage('setoption name UCI_LimitStrength value false');
-    const skill = Math.max(0, Math.min(20, Math.round((elo - 100) / 60)));
-    engine.postMessage('setoption name Skill Level value ' + skill);
+    engine.postMessage('setoption name Skill Level value ' + Math.max(0, Math.min(20, Math.round((elo - 100) / 60))));
   }
 }
 
-const MODE_CFG = {
-  sport: { ms: 120, label: 'Спорт 0.12с' },
-  medium: { ms: 400, label: 'Средний 0.4с' },
-  deep: { ms: 1200, label: 'Глубокий 1.2с' }
-};
+const MODE_CFG = { sport: { ms: 120, label: 'Спорт 0.12с' }, medium: { ms: 400, label: 'Средний 0.4с' }, deep: { ms: 1200, label: 'Глубокий 1.2с' } };
 
 function startReq(req) {
-  currentReq = req;
-  req.cands = {};
+  currentReq = req; req.cands = {};
   applyElo(req.elo);
   engine.postMessage('position fen ' + req.fen);
   const cfg = MODE_CFG[req.mode] || MODE_CFG.medium;
   engine.postMessage('go movetime ' + cfg.ms);
-  req.timer = setTimeout(function () {
-    if (currentReq === req) {
-      try { engine.postMessage('stop'); } catch (_) {}
-      finishReq(req);
-    }
-  }, cfg.ms + 2200);
+  req.timer = setTimeout(function () { if (currentReq === req) { try { engine.postMessage('stop'); } catch (_) {} finishReq(req); } }, cfg.ms + 2200);
 }
-
 function finishReq(req) {
   if (!req) return;
   clearTimeout(req.timer);
   const cands = req.cands;
   if (currentReq === req) currentReq = null;
   req.resolve(cands);
-  if (queuedReq) {
-    const q = queuedReq;
-    queuedReq = null;
-    startReq(q);
-  }
+  if (queuedReq) { const q = queuedReq; queuedReq = null; startReq(q); }
 }
-
 function analyzeFenWithEngine(fen, elo, mode) {
   return new Promise(function (res) {
     if (!engine || !engineReady) { res(null); return; }
     const req = { fen: fen, elo: elo, mode: mode, resolve: res, cands: {}, timer: null };
-    if (currentReq) {
-      if (queuedReq) { queuedReq.resolve(null); queuedReq = null; }
-      queuedReq = req;
-      try { engine.postMessage('stop'); } catch (_) {}
-    } else {
-      startReq(req);
-    }
+    if (currentReq) { if (queuedReq) { queuedReq.resolve(null); queuedReq = null; } queuedReq = req; try { engine.postMessage('stop'); } catch (_) {} }
+    else startReq(req);
   });
 }
 
@@ -424,23 +370,17 @@ function explainMove(fen, uci) {
     let m = legal.find(function (x) { return x.from === from && x.to === to && (!promo || x.promotion === promo); });
     if (!m) m = legal.find(function (x) { return x.from === from && x.to === to; });
     if (!m) return '';
-
     const san = m.san;
     const g2 = new Chess(fen);
     g2.move(m);
-
     if (g2.in_checkmate()) return 'Мат: ' + san;
     if (m.promotion) return 'Превращение пешки: ' + san;
     if (m.flags && (m.flags.indexOf('k') >= 0 || m.flags.indexOf('q') >= 0)) return 'Рокировка: ' + san;
-
-    let prefix = '';
-    if (g2.in_check()) prefix = 'Шах: ';
-
+    let prefix = g2.in_check() ? 'Шах: ' : '';
     if (m.captured) {
       const vals = { p: 1, n: 3, b: 3, r: 5, q: 9 };
-      const names = { p: 'пешка', n: 'конь', b: 'слон', r: 'ладья', q: 'ферзь' };
       const canRecapture = g2.moves({ verbose: true }).some(function (x) { return x.to === to && x.captured; });
-      if (!canRecapture) return prefix + 'Взятие с выигрышем материала: ' + to + ' (' + (names[m.captured] || 'фигура') + ')';
+      if (!canRecapture) return prefix + 'Взятие с выигрышем материала: ' + to;
       const gain = (vals[m.captured] || 0) - (vals[m.piece] || 0);
       if (gain > 0) return prefix + 'Выгодное взятие: ' + san;
       return prefix + 'Взятие: ' + san;
@@ -449,7 +389,7 @@ function explainMove(fen, uci) {
   } catch (e) { return ''; }
 }
 
-/* =============== Отслеживание партии =============== */
+/* Отслеживание партии */
 let chessGame = null;
 let trackedBoardStr = '';
 let stableBoardStr = '';
@@ -458,7 +398,6 @@ let lastSeenBoardStr = '';
 let lastSeenTs = 0;
 let sideToMove = 'w';
 let lastAnalyzeTs = 0;
-
 const INIT_BOARD = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 
 function boardFromChess(g) {
@@ -469,10 +408,7 @@ function boardFromChess(g) {
     for (let c = 0; c < 8; c++) {
       const sq = b[r][c];
       if (!sq) { empty++; }
-      else {
-        if (empty) { row += empty; empty = 0; }
-        row += sq.color === 'w' ? sq.type.toUpperCase() : sq.type;
-      }
+      else { if (empty) { row += empty; empty = 0; } row += sq.color === 'w' ? sq.type.toUpperCase() : sq.type; }
     }
     if (empty) row += empty;
     rows.push(row);
@@ -482,7 +418,6 @@ function boardFromChess(g) {
 
 function findLegalMoveToBoard(targetBoard) {
   if (!chessGame) return null;
-
   function attempt(g) {
     const moves = g.moves({ verbose: true });
     for (let i = 0; i < moves.length; i++) {
@@ -492,66 +427,38 @@ function findLegalMoveToBoard(targetBoard) {
         const b = boardFromChess(g);
         g.undo();
         if (b === targetBoard) return m;
-      } catch (e) {
-        try { g.undo(); } catch (_) {}
-      }
+      } catch (e) { try { g.undo(); } catch (_) {} }
     }
     return null;
   }
-
   let m = attempt(chessGame);
   if (m) return m;
-
   try {
     const parts = chessGame.fen().split(' ');
     parts[1] = parts[1] === 'w' ? 'b' : 'w';
     parts[3] = '-';
     const g2 = new Chess(parts.join(' '));
     m = attempt(g2);
-    if (m) {
-      chessGame = g2;
-      return m;
-    }
+    if (m) { chessGame = g2; return m; }
   } catch (e) {}
-
   return null;
 }
 
 function syncGameWithBoard(newBoardStr) {
   if (!trackedBoardStr) {
-    let initTurn = 'w';
-    if (newBoardStr !== INIT_BOARD) initTurn = flip ? 'b' : 'w';
-    try {
-      chessGame = new Chess(newBoardStr + ' ' + initTurn + ' - - 0 1');
-      trackedBoardStr = newBoardStr;
-      sideToMove = initTurn;
-    } catch (e) {
-      chessGame = new Chess();
-      trackedBoardStr = INIT_BOARD;
-      sideToMove = 'w';
-    }
+    let initTurn = newBoardStr === INIT_BOARD ? 'w' : (flip ? 'b' : 'w');
+    try { chessGame = new Chess(newBoardStr + ' ' + initTurn + ' - - 0 1'); trackedBoardStr = newBoardStr; sideToMove = initTurn; }
+    catch (e) { chessGame = new Chess(); trackedBoardStr = INIT_BOARD; sideToMove = 'w'; }
     return true;
   }
-
   if (newBoardStr === trackedBoardStr) return false;
-
   const found = findLegalMoveToBoard(newBoardStr);
   if (found) {
-    try {
-      chessGame.move(found);
-      trackedBoardStr = newBoardStr;
-      sideToMove = chessGame.turn();
-      return true;
-    } catch (e) {}
+    try { chessGame.move(found); trackedBoardStr = newBoardStr; sideToMove = chessGame.turn(); return true; } catch (e) {}
   }
-
   let inferredTurn = sideToMove === 'w' ? 'b' : 'w';
   if (newBoardStr === INIT_BOARD) inferredTurn = 'w';
-  try {
-    chessGame = new Chess(newBoardStr + ' ' + inferredTurn + ' - - 0 1');
-  } catch (e) {
-    chessGame = new Chess();
-  }
+  try { chessGame = new Chess(newBoardStr + ' ' + inferredTurn + ' - - 0 1'); } catch (e) { chessGame = new Chess(); }
   trackedBoardStr = newBoardStr;
   sideToMove = inferredTurn;
   return true;
@@ -559,30 +466,18 @@ function syncGameWithBoard(newBoardStr) {
 
 async function analyzeFenInternal(fen, manual) {
   if (!engineReady) { status('Движок ещё не готов...'); return; }
-  const cfg = MODE_CFG[modeSel.value] || MODE_CFG.medium;
-  if (!manual) {
-    if (Date.now() - lastAnalyzeTs < 120) return;
-    lastAnalyzeTs = Date.now();
-  }
+  const cfg = MODE_CFG[currentMode] || MODE_CFG.medium;
+  if (!manual) { if (Date.now() - lastAnalyzeTs < 120) return; lastAnalyzeTs = Date.now(); }
   status('[' + cfg.label + '] Считаю...');
-  const res = await analyzeFenWithEngine(fen, parseInt(eloInput.value, 10), modeSel.value);
+  const res = await analyzeFenWithEngine(fen, parseInt(eloInput.value, 10), currentMode);
   if (!manual && fen !== stableFen) return;
   if (!res) { status('Движок не ответил'); return; }
-
   const moves = [res[1], res[2], res[3]].filter(Boolean);
-  if (!moves.length) {
-    Android.clearArrows();
-    status('Ходов нет / позиция не распознана');
-    return;
-  }
+  if (!moves.length) { Android.clearArrows(); status('Ходов нет'); return; }
   Android.sendArrows(JSON.stringify(moves), flipChk.checked);
-
   const explain = explainMove(fen, moves[0]);
   if (explain) Android.showToast(explain);
-
-  status('[' + cfg.label + '] 1: ' + moves[0] +
-    (moves[1] ? ' | 2: ' + moves[1] : '') +
-    (moves[2] ? ' | 3: ' + moves[2] : ''));
+  status('[' + cfg.label + '] 1: ' + moves[0] + (moves[1] ? ' | 2: ' + moves[1] : '') + (moves[2] ? ' | 3: ' + moves[2] : ''));
 }
 
 function analyzeManual() {
@@ -593,111 +488,68 @@ function analyzeManual() {
     sideToMove = g.turn();
     stableFen = fen;
     analyzeFenInternal(fen, true);
-  } catch (e) {
-    status('Неверный FEN');
-  }
+  } catch (e) { status('Неверный FEN'); }
 }
 
-/* =============== Зрение =============== */
-let visionBusy = false;
-let lastDetectTs = 0;
-let templates = null;
-try {
-  const t = localStorage.getItem('tpl_v3');
-  if (t) templates = JSON.parse(t);
-} catch (e) {}
+/* Зрение */
+let visionBusy = false, lastDetectTs = 0, templates = null;
+try { const t = localStorage.getItem('tpl_v3'); if (t) templates = JSON.parse(t); } catch (e) {}
 
 function prepImage(img, W) {
   const H = Math.round(W * img.height / img.width);
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const cx = c.getContext('2d');
-  cx.drawImage(img, 0, 0, W, H);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, W, H);
   return { W: W, H: H, data: cx.getImageData(0, 0, W, H).data, canvas: c };
 }
 
 function detectBoardAuto(P) {
-  const cw = 220;
-  const ch = Math.round(cw * P.H / P.W);
-  const c = document.createElement('canvas');
-  c.width = cw; c.height = ch;
-  const cx = c.getContext('2d');
-  cx.drawImage(P.canvas, 0, 0, cw, ch);
+  const cw = 220; const ch = Math.round(cw * P.H / P.W);
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const cx = c.getContext('2d'); cx.drawImage(P.canvas, 0, 0, cw, ch);
   const d = cx.getImageData(0, 0, cw, ch).data;
-
-  function lum(x, y) {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= cw || y >= ch) return 0;
-    const i = (y * cw + x) * 4;
-    return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-  }
-
+  function lum(x, y) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= cw || y >= ch) return 0; const i = (y * cw + x) * 4; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
   function evalAt(x0, y0, size) {
-    const cs = size / 8;
-    let es = 0, os = 0, en = 0, on = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let cc = 0; cc < 8; cc++) {
-        const x = x0 + cc * cs, y = y0 + r * cs;
-        const v = (lum(x + cs * 0.12, y + cs * 0.12) + lum(x + cs * 0.88, y + cs * 0.12) + lum(x + cs * 0.12, y + cs * 0.88) + lum(x + cs * 0.88, y + cs * 0.88)) / 4;
-        if ((r + cc) % 2 === 0) { es += v; en++; } else { os += v; on++; }
-      }
+    const cs = size / 8; let es = 0, os = 0, en = 0, on = 0;
+    for (let r = 0; r < 8; r++) for (let cc = 0; cc < 8; cc++) {
+      const x = x0 + cc * cs, y = y0 + r * cs;
+      const v = (lum(x + cs * 0.12, y + cs * 0.12) + lum(x + cs * 0.88, y + cs * 0.12) + lum(x + cs * 0.12, y + cs * 0.88) + lum(x + cs * 0.88, y + cs * 0.88)) / 4;
+      if ((r + cc) % 2 === 0) { es += v; en++; } else { os += v; on++; }
     }
     const em = es / en, om = os / on;
     const diff = Math.abs(em - om) / 255;
     if (diff < 0.04) return { score: 0, frac: 0 };
-    const mid = (em + om) / 2;
-    let correct = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let cc = 0; cc < 8; cc++) {
-        const x = x0 + cc * cs, y = y0 + r * cs;
-        const v = (lum(x + cs * 0.12, y + cs * 0.12) + lum(x + cs * 0.88, y + cs * 0.12) + lum(x + cs * 0.12, y + cs * 0.88) + lum(x + cs * 0.88, y + cs * 0.88)) / 4;
-        const expectEven = ((r + cc) % 2 === 0) ? (em > om) : (om > em);
-        if ((v > mid) === expectEven) correct++;
-      }
+    const mid = (em + om) / 2; let correct = 0;
+    for (let r = 0; r < 8; r++) for (let cc = 0; cc < 8; cc++) {
+      const x = x0 + cc * cs, y = y0 + r * cs;
+      const v = (lum(x + cs * 0.12, y + cs * 0.12) + lum(x + cs * 0.88, y + cs * 0.12) + lum(x + cs * 0.12, y + cs * 0.88) + lum(x + cs * 0.88, y + cs * 0.88)) / 4;
+      const expectEven = ((r + cc) % 2 === 0) ? (em > om) : (om > em);
+      if ((v > mid) === expectEven) correct++;
     }
     const frac = correct / 64;
     return { score: frac * (0.5 + diff), frac: frac };
   }
-
-  const minSide = Math.min(cw, ch);
-  let best = null, bestScore = 0;
-
+  const minSide = Math.min(cw, ch); let best = null, bestScore = 0;
   for (let sz = 0.42; sz <= 1.0; sz += 0.04) {
-    const size = Math.round(minSide * sz);
-    if (size < 64) continue;
-    const cs = size / 8;
-    const step = Math.max(3, Math.round(cs / 2.5));
-    for (let y0 = 0; y0 <= ch - size; y0 += step) {
-      for (let x0 = 0; x0 <= cw - size; x0 += step) {
-        const r = evalAt(x0, y0, size);
-        if (r.frac < 0.76) continue;
-        if (r.score > bestScore) { bestScore = r.score; best = { x: x0, y: y0, size: size }; }
-      }
+    const size = Math.round(minSide * sz); if (size < 64) continue;
+    const cs = size / 8; const step = Math.max(3, Math.round(cs / 2.5));
+    for (let y0 = 0; y0 <= ch - size; y0 += step) for (let x0 = 0; x0 <= cw - size; x0 += step) {
+      const r = evalAt(x0, y0, size); if (r.frac < 0.76) continue;
+      if (r.score > bestScore) { bestScore = r.score; best = { x: x0, y: y0, size: size }; }
     }
   }
-
   if (!best || bestScore < 0.42) return null;
-
   let rx = best.x, ry = best.y, rs = best.size, rScore = bestScore;
   for (let pass = 0; pass < 2; pass++) {
     const range = pass === 0 ? 4 : 2;
     const stepRef = pass === 0 ? 2 : 1;
-    for (let ds = -range; ds <= range; ds += stepRef) {
-      for (let dy = -range; dy <= range; dy += stepRef) {
-        for (let dx = -range; dx <= range; dx += stepRef) {
-          const ns = rs + ds;
-          if (ns < 60) continue;
-          const nx = rx + dx, ny = ry + dy;
-          if (nx < 0 || ny < 0 || nx + ns > cw || ny + ns > ch) continue;
-          const r = evalAt(nx, ny, ns);
-          if (r.frac < 0.76) continue;
-          if (r.score > rScore) { rScore = r.score; best.x = nx; best.y = ny; best.size = ns; }
-        }
-      }
+    for (let ds = -range; ds <= range; ds += stepRef) for (let dy = -range; dy <= range; dy += stepRef) for (let dx = -range; dx <= range; dx += stepRef) {
+      const ns = rs + ds; if (ns < 60) continue;
+      const nx = rx + dx, ny = ry + dy; if (nx < 0 || ny < 0 || nx + ns > cw || ny + ns > ch) continue;
+      const r = evalAt(nx, ny, ns); if (r.frac < 0.76) continue;
+      if (r.score > rScore) { rScore = r.score; best.x = nx; best.y = ny; best.size = ns; }
     }
     rx = best.x; ry = best.y; rs = best.size;
   }
-
   return { x: best.x / cw, y: best.y / ch, w: best.size / cw, h: best.size / ch };
 }
 
@@ -707,30 +559,16 @@ function extractRawCell(P, rect, sr, sc) {
   const bw = rect.w * W, bh = rect.h * H;
   const csx = bw / 8, csy = bh / 8;
   const x0 = bx + sc * csx, y0 = by + sr * csy;
-
-  function lumAt(x, y) {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= W || y >= H) return 0;
-    const i = (y * W + x) * 4;
-    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  function lumAt(x, y) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return 0; const i = (y * W + x) * 4; return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; }
+  const bg = (lumAt(x0 + csx * 0.08, y0 + csy * 0.08) + lumAt(x0 + csx * 0.92, y0 + csy * 0.08) + lumAt(x0 + csx * 0.08, y0 + csy * 0.92) + lumAt(x0 + csx * 0.92, y0 + csy * 0.92)) / 4;
+  const N = 16; const mask = new Uint8Array(N * N); let count = 0, sumLum = 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const px = x0 + (0.10 + 0.80 * (i + 0.5) / N) * csx;
+    const py = y0 + (0.10 + 0.80 * (j + 0.5) / N) * csy;
+    const l = lumAt(px, py);
+    const diff = l - bg;
+    if (Math.abs(diff) > 20 || l > 238 || l < 62) { mask[j * N + i] = 1; count++; sumLum += l; }
   }
-
-  const bg = (lumAt(x0 + csx * 0.09, y0 + csy * 0.09) + lumAt(x0 + csx * 0.91, y0 + csy * 0.09) + lumAt(x0 + csx * 0.09, y0 + csy * 0.91) + lumAt(x0 + csx * 0.91, y0 + csy * 0.91)) / 4;
-
-  const N = 16;
-  const mask = new Uint8Array(N * N);
-  let count = 0, sumLum = 0;
-
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const px = x0 + (0.14 + 0.72 * (i + 0.5) / N) * csx;
-      const py = y0 + (0.14 + 0.72 * (j + 0.5) / N) * csy;
-      const l = lumAt(px, py);
-      const diff = l - bg;
-      if (Math.abs(diff) > 20 || l > 238 || l < 62) { mask[j * N + i] = 1; count++; sumLum += l; }
-    }
-  }
-
   if (count < 16) return { empty: true };
   return { empty: false, mask: mask, count: count, meanLum: sumLum / count, bg: bg };
 }
@@ -744,8 +582,7 @@ function heuristicType(mask, N, count) {
   }
   if (maxX < 0) return 'p';
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  const wN = bw / N, hN = bh / N;
-
+  const hN = bh / N;
   let symDiff = 0, symTot = 0;
   for (let j = minY; j <= maxY; j++) for (let i = minX; i <= maxX; i++) {
     const mir = (minX + maxX) - i;
@@ -753,33 +590,28 @@ function heuristicType(mask, N, count) {
     if (mask[j * N + i] !== mask[j * N + mir]) symDiff++;
   }
   const sym = symTot ? 1 - symDiff / symTot : 1;
-
-  const topRows = Math.max(1, Math.round(bh * 0.22));
+  const rowCounts = [];
+  for (let j = minY; j <= maxY; j++) { let c = 0; for (let i = minX; i <= maxX; i++) if (mask[j * N + i]) c++; rowCounts.push(c); }
+  const topN = Math.max(2, Math.round(bh * 0.25));
   let peaks = 0, inRun = false, topCount = 0;
   for (let i = minX; i <= maxX; i++) {
     let has = false;
-    for (let j = minY; j < minY + topRows; j++) if (mask[j * N + i]) has = true;
+    for (let j = minY; j < minY + topN; j++) if (mask[j * N + i]) has = true;
     if (has) { topCount++; if (!inRun) { peaks++; inRun = true; } } else inRun = false;
   }
-  const topW = topCount / Math.max(1, bw);
-
-  let botCount = 0;
-  for (let i = minX; i <= maxX; i++) {
-    let has = false;
-    for (let j = maxY - topRows + 1; j <= maxY; j++) if (mask[j * N + i]) has = true;
-    if (has) botCount++;
+  const topPeakW = topCount / Math.max(1, bw);
+  if (hN < 0.62) return 'p';
+  if (sym < 0.78) return 'n';
+  if (peaks >= 2) {
+    const midStart = Math.floor(rowCounts.length * 0.35);
+    const midEnd = Math.ceil(rowCounts.length * 0.65);
+    let midSum = 0, midCnt = 0;
+    for (let k = midStart; k < midEnd && k < rowCounts.length; k++) { midSum += rowCounts[k]; midCnt++; }
+    const midW = midCnt ? midSum / midCnt / bw : 0;
+    if (midW > 0.72) return 'r';
+    return 'q';
   }
-  const botW = botCount / Math.max(1, bw);
-
-  if (count / (N * N) < 0.14 && hN < 0.6) return 'p';
-  if (sym < 0.60) return 'n';
-  if (wN > 0.72 && hN < 0.82 && topW > 0.65 && botW > 0.65 && peaks <= 2) return 'r';
-  if (hN > 0.78) {
-    if (peaks === 1 && topW < 0.45) return 'k';
-    if (peaks >= 3) return 'q';
-    return 'b';
-  }
-  if (wN > 0.62) return 'r';
+  if (topPeakW < 0.28) return 'k';
   return 'b';
 }
 
@@ -790,12 +622,8 @@ function classifyAllCells(P, rect) {
     for (let sc = 0; sc < 8; sc++) row.push(extractRawCell(P, rect, sr, sc));
     cells.push(row);
   }
-
   const occ = [];
-  for (let sr = 0; sr < 8; sr++) for (let sc = 0; sc < 8; sc++) {
-    if (!cells[sr][sc].empty) occ.push(cells[sr][sc]);
-  }
-
+  for (let sr = 0; sr < 8; sr++) for (let sc = 0; sc < 8; sc++) if (!cells[sr][sc].empty) occ.push(cells[sr][sc]);
   if (occ.length > 0) {
     const lums = occ.map(function (c) { return c.meanLum; }).sort(function (a, b) { return a - b; });
     let darkC = lums[Math.floor(lums.length * 0.1)];
@@ -808,8 +636,7 @@ function classifyAllCells(P, rect) {
         let sD = 0, nD = 0, sB = 0, nB = 0;
         for (let i = 0; i < occ.length; i++) {
           const l = occ[i].meanLum;
-          if (Math.abs(l - darkC) <= Math.abs(l - brightC)) { sD += l; nD++; }
-          else { sB += l; nB++; }
+          if (Math.abs(l - darkC) <= Math.abs(l - brightC)) { sD += l; nD++; } else { sB += l; nB++; }
         }
         if (nD > 0) darkC = sD / nD;
         if (nB > 0) brightC = sB / nB;
@@ -818,7 +645,6 @@ function classifyAllCells(P, rect) {
       for (let i = 0; i < occ.length; i++) occ[i].color = occ[i].meanLum > thr ? 'w' : 'b';
     }
   }
-
   for (let sr = 0; sr < 8; sr++) for (let sc = 0; sc < 8; sc++) {
     const c = cells[sr][sc];
     if (c.empty) continue;
@@ -836,7 +662,6 @@ function classifyAllCells(P, rect) {
     if (!type) type = heuristicType(c.mask, 16, c.count);
     c.type = type;
   }
-
   return cells;
 }
 
@@ -866,17 +691,33 @@ function buildBoardFromCells(cells, flipVal) {
 
 function detectPlayerIsBlack(cells) {
   let topW = 0, topB = 0, botW = 0, botB = 0;
-  for (let sr = 0; sr < 8; sr++) {
-    for (let sc = 0; sc < 8; sc++) {
-      const c = cells[sr][sc];
-      if (!c || c.empty) continue;
-      if (sr <= 1) { if (c.color === 'w') topW++; else topB++; }
-      if (sr >= 6) { if (c.color === 'w') botW++; else botB++; }
-    }
+  for (let sr = 0; sr < 8; sr++) for (let sc = 0; sc < 8; sc++) {
+    const c = cells[sr][sc];
+    if (!c || c.empty) continue;
+    if (sr <= 1) { if (c.color === 'w') topW++; else topB++; }
+    if (sr >= 6) { if (c.color === 'w') botW++; else botB++; }
   }
   if (botW + botB < 2) return { detected: false, isBlack: false };
   if (Math.abs(botB - botW) < 2) return { detected: false, isBlack: false };
   return { detected: true, isBlack: botB > botW };
+}
+
+/* Проверка начальной позиции по занятости+цвету (без piece types) */
+function isInitialSetup(cells, flipVal) {
+  for (let sr = 0; sr < 8; sr++) {
+    for (let sc = 0; sc < 8; sc++) {
+      const c = cells[sr][sc];
+      const rank = flipVal ? (sr + 1) : (8 - sr);
+      const shouldBeEmpty = (rank >= 3 && rank <= 6);
+      if (shouldBeEmpty) { if (!c.empty) return false; }
+      else {
+        if (c.empty) return false;
+        const expectedColor = (rank === 1 || rank === 2) ? 'w' : 'b';
+        if (c.color !== expectedColor) return false;
+      }
+    }
+  }
+  return true;
 }
 
 function getBoardSig(P, rect) {
@@ -884,12 +725,7 @@ function getBoardSig(P, rect) {
   const bx = rect.x * W, by = rect.y * H;
   const bw = rect.w * W, bh = rect.h * H;
   const csx = bw / 8, csy = bh / 8;
-  function lumAt(x, y) {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= W || y >= H) return 0;
-    const i = (y * W + x) * 4;
-    return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-  }
+  function lumAt(x, y) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return 0; const i = (y * W + x) * 4; return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; }
   let even = 0, odd = 0, en = 0, on = 0;
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const x0 = bx + c * csx, y0 = by + r * csy;
@@ -899,27 +735,61 @@ function getBoardSig(P, rect) {
   return Math.round((even / en) / 12) + '_' + Math.round((odd / on) / 12);
 }
 
-function squareToScreen(fileIdx, rank1, flipVal) {
-  if (!flipVal) return { sr: 7 - (rank1 - 1), sc: fileIdx };
-  return { sr: rank1 - 1, sc: 7 - fileIdx };
-}
-
-function captureTemplates(cells, flipVal, sig) {
+function captureTemplatesFromInit(cells, flipVal, sig) {
+  function cellAt(file, rank) {
+    const sr = flipVal ? (rank - 1) : (8 - rank);
+    const sc = flipVal ? (7 - file) : file;
+    return cells[sr][sc];
+  }
   const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
   const found = {};
   for (let f = 0; f < 8; f++) {
-    const pB = squareToScreen(f, 1, flipVal);
-    const cB = cells[pB.sr][pB.sc];
-    if (cB && !cB.empty && cB.color === 'w' && cB.mask && !found[back[f]]) found[back[f]] = cB.mask;
-    const pP = squareToScreen(f, 2, flipVal);
-    const cP = cells[pP.sr][pP.sc];
-    if (cP && !cP.empty && cP.color === 'w' && cP.mask && !found['p']) found['p'] = cP.mask;
+    const cB = cellAt(f, 1);
+    if (cB && !cB.empty && cB.mask && !found[back[f]]) found[back[f]] = cB.mask;
+    const cP = cellAt(f, 2);
+    if (cP && !cP.empty && cP.mask && !found['p']) found['p'] = cP.mask;
   }
   const keys = ['p', 'n', 'b', 'r', 'q', 'k'];
-  for (let i = 0; i < keys.length; i++) if (!found[keys[i]]) return;
+  for (let i = 0; i < keys.length; i++) if (!found[keys[i]]) return false;
   templates = { sig: sig, items: keys.map(function (k) { return { type: k, mask: Array.from(found[k]) }; }) };
   try { localStorage.setItem('tpl_v3', JSON.stringify(templates)); } catch (e) {}
   Android.showToast('Шаблоны фигур запомнены');
+  return true;
+}
+
+function captureTemplatesFromFen(cells, flipVal, fen, sig) {
+  try {
+    const g = new Chess(fen);
+    const board = g.board();
+    const found = {};
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const sq = board[r][f];
+        if (!sq || sq.color !== 'w') continue;
+        const rank = 8 - r;
+        const sr = flipVal ? (rank - 1) : (8 - rank);
+        const sc = flipVal ? (7 - f) : f;
+        const cell = cells[sr][sc];
+        if (cell && !cell.empty && cell.mask && !found[sq.type]) found[sq.type] = cell.mask;
+      }
+    }
+    const keys = ['p', 'n', 'b', 'r', 'q', 'k'];
+    for (let i = 0; i < keys.length; i++) if (!found[keys[i]]) return false;
+    templates = { sig: sig, items: keys.map(function (k) { return { type: k, mask: Array.from(found[k]) }; }) };
+    try { localStorage.setItem('tpl_v3', JSON.stringify(templates)); } catch (e) {}
+    return true;
+  } catch (e) { return false; }
+}
+
+let lastCells = null;
+let lastSigForTpl = '';
+function captureTemplatesManual() {
+  const fen = document.getElementById('fen').value.trim();
+  if (!fen) { status('Введи FEN в поле, затем нажми «Запомнить фигуры»'); return; }
+  if (!lastCells) { status('Нет свежего кадра. Сверни панель и подожди.'); return; }
+  const ok = captureTemplatesFromFen(lastCells, flip, fen, lastSigForTpl);
+  status(ok ? 'Шаблоны запомнены' : 'Не удалось — введи корректный FEN или подожди новый кадр');
+  if (ok) Android.showToast('Шаблоны фигур запомнены');
 }
 
 window.onAutoFrame = function (b64, force) {
@@ -930,10 +800,7 @@ window.onAutoFrame = function (b64, force) {
   frameCount++;
   document.getElementById('frameState').textContent = 'Кадров: ' + frameCount;
   const img = new Image();
-  img.onload = function () {
-    try { processAuto(img, force); } catch (e) { console.log(e); }
-    visionBusy = false;
-  };
+  img.onload = function () { try { processAuto(img, force); } catch (e) { console.log(e); } visionBusy = false; };
   img.onerror = function () { visionBusy = false; };
   img.src = 'data:image/jpeg;base64,' + b64;
 };
@@ -948,10 +815,8 @@ function processAuto(img, force) {
       if (det) {
         lastDetectTs = now;
         const changed = !boardRect ||
-          Math.abs(det.x - boardRect.x) > 0.012 ||
-          Math.abs(det.y - boardRect.y) > 0.012 ||
-          Math.abs(det.w - boardRect.w) > 0.012 ||
-          Math.abs(det.h - boardRect.h) > 0.012;
+          Math.abs(det.x - boardRect.x) > 0.012 || Math.abs(det.y - boardRect.y) > 0.012 ||
+          Math.abs(det.w - boardRect.w) > 0.012 || Math.abs(det.h - boardRect.h) > 0.012;
         if (changed) {
           boardRect = det;
           try { localStorage.setItem('boardRect_v3', JSON.stringify(det)); } catch (e) {}
@@ -963,8 +828,10 @@ function processAuto(img, force) {
   if (!boardRect) return;
 
   const cells = classifyAllCells(P, boardRect);
-
+  lastCells = cells;
   const sigNow = getBoardSig(P, boardRect);
+  lastSigForTpl = sigNow;
+
   if (templates && templates.sig !== sigNow) {
     templates = null;
     try { localStorage.removeItem('tpl_v3'); } catch (e) {}
@@ -980,21 +847,17 @@ function processAuto(img, force) {
     updateColorLabel('Цвет: ' + (flip ? 'ЧЁРНЫЕ' : 'БЕЛЫЕ') + ' (авто)');
   }
 
+  // Авто-захват шаблонов по начальной позиции (занятость+цвет)
+  if (!templates && isInitialSetup(cells, flip)) {
+    captureTemplatesFromInit(cells, flip, sigNow);
+  }
+
   const boardStr = buildBoardFromCells(cells, flip);
   if (!boardStr) return;
 
-  if (boardStr === INIT_BOARD) {
-    if (!templates || templates.sig !== sigNow) captureTemplates(cells, flip, sigNow);
-  }
-
-  if (boardStr !== lastSeenBoardStr) {
-    lastSeenBoardStr = boardStr;
-    lastSeenTs = now;
-    return;
-  }
+  if (boardStr !== lastSeenBoardStr) { lastSeenBoardStr = boardStr; lastSeenTs = now; return; }
   if (now - lastSeenTs < 120) return;
   if (boardStr === stableBoardStr) return;
-
   stableBoardStr = boardStr;
 
   const changed = syncGameWithBoard(boardStr);
@@ -1007,18 +870,13 @@ function processAuto(img, force) {
   Android.clearArrows();
 
   userColor = flip ? 'b' : 'w';
-  if (sideToMove !== userColor) {
-    status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду ваш ход...');
-    return;
-  }
+  if (sideToMove !== userColor) { status('Ход ' + (sideToMove === 'w' ? 'белых' : 'чёрных') + ' (соперник). Жду ваш ход...'); return; }
   status('Ваш ход (' + (sideToMove === 'w' ? 'белые' : 'чёрные') + '). Считаю...');
   analyzeFenInternal(stableFen, false);
 }
 
 loadSelectedEngine();
-if (autoVisionChk.checked) {
-  setTimeout(function () { Android.autoCalibrate(); }, 300);
-}
+if (autoVisionChk.checked) setTimeout(function () { Android.autoCalibrate(); }, 300);
 </script>
 </body>
 </html>
