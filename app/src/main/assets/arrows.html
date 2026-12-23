@@ -29,11 +29,7 @@ try {
   flip = localStorage.getItem('flip_v3') === '1';
 } catch (e) {}
 
-function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-  draw();
-}
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; draw(); }
 window.addEventListener('resize', resize);
 resize();
 
@@ -102,26 +98,22 @@ function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
   const shaftEndX = x2 - Math.cos(ang) * headLen * 0.78;
   const shaftEndY = y2 - Math.sin(ang) * headLen * 0.78;
 
-  let colorStart = '#33c3ff';
-  let colorMid = '#1e78ff';
-  let colorEnd = '#4B00E0';
-
+  let c0 = '#33c3ff', c1 = '#1e78ff', c2 = '#4B00E0';
   if (!primary) {
-    colorStart = 'rgba(64,196,255,0.72)';
-    colorMid = 'rgba(40,130,255,0.72)';
-    colorEnd = 'rgba(120,70,255,0.72)';
+    c0 = 'rgba(64,196,255,0.72)';
+    c1 = 'rgba(40,130,255,0.72)';
+    c2 = 'rgba(120,70,255,0.72)';
   }
 
   const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-  grad.addColorStop(0, colorStart);
-  grad.addColorStop(0.55, colorMid);
-  grad.addColorStop(1, colorEnd);
+  grad.addColorStop(0, c0);
+  grad.addColorStop(0.55, c1);
+  grad.addColorStop(1, c2);
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Тень/обводка
   ctx.strokeStyle = 'rgba(0,0,0,0.35)';
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.lineWidth = lw + 6;
@@ -130,22 +122,14 @@ function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
   ctx.lineTo(shaftEndX, shaftEndY);
   ctx.stroke();
 
-  // Тёмная обводка головы
   ctx.beginPath();
   ctx.moveTo(x2 + Math.cos(ang) * 3, y2 + Math.sin(ang) * 3);
-  ctx.lineTo(
-    shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 4,
-    shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 4
-  );
-  ctx.lineTo(
-    shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 4,
-    shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 4
-  );
+  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 4, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 4);
+  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 4, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 4);
   ctx.closePath();
   ctx.fill();
 
   if (primary) {
-    // Кружок на старте
     ctx.fillStyle = 'rgba(45,40,36,0.42)';
     ctx.beginPath();
     ctx.arc(x1, y1, lw * 1.15, 0, Math.PI * 2);
@@ -163,7 +147,6 @@ function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
     ctx.fill();
   }
 
-  // Тело стрелки градиентом
   ctx.strokeStyle = grad;
   ctx.lineWidth = lw;
   ctx.beginPath();
@@ -171,18 +154,11 @@ function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
   ctx.lineTo(shaftEndX, shaftEndY);
   ctx.stroke();
 
-  // Наконечник градиентом
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.moveTo(x2, y2);
-  ctx.lineTo(
-    shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 2,
-    shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 2
-  );
-  ctx.lineTo(
-    shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 2,
-    shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 2
-  );
+  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 2, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 2);
+  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 2, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 2);
   ctx.closePath();
   ctx.fill();
 
@@ -220,24 +196,17 @@ function draw() {
     const bh = boardRect.h * canvas.height;
     const baseLw = Math.max(12, Math.min(bw, bh) / 21);
 
-    // Сначала второстепенные, сверху главная
     for (let i = Math.min(2, arrows.length - 1); i >= 0; i--) {
       const mv = arrows[i];
       if (!mv || mv.length < 4) continue;
       const p1 = sqCenter(mv.slice(0, 2), bx, by, bw, bh);
       const p2 = sqCenter(mv.slice(2, 4), bx, by, bw, bh);
       const primary = i === 0;
-      drawSleekArrow(
-        p1[0], p1[1], p2[0], p2[1],
-        primary ? baseLw : baseLw * 0.64,
-        primary
-      );
+      drawSleekArrow(p1[0], p1[1], p2[0], p2[1], primary ? baseLw : baseLw * 0.64, primary);
     }
   }
 
-  if (Date.now() < toastUntil && toastText) {
-    drawToast(toastText);
-  }
+  if (Date.now() < toastUntil && toastText) drawToast(toastText);
 }
 
 window.startCalibration = function () {
@@ -314,10 +283,7 @@ window.setFlip = function (val) {
   draw();
 };
 
-window.clearArrows = function () {
-  arrows = [];
-  draw();
-};
+window.clearArrows = function () { arrows = []; draw(); };
 </script>
 </body>
 </html>
