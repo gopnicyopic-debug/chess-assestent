@@ -9,14 +9,21 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Установка Gradle
-        run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip
-          unzip -q -d /opt/gradle gradle-8.2-bin.zip
-          echo "PATH=/opt/gradle/gradle-8.2/bin:$PATH" >> $GITHUB_ENV
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.2'
       - name: Сборка APK
-        run: gradle assembleDebug
+        run: |
+          set -e
+          unzip -o chess-assist-project.zip
+          curl -fL -o sf.tar.gz https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz
+          mkdir -p sf app/src/main/jniLibs/arm64-v8a
+          tar -xzf sf.tar.gz -C sf
+          cp sf/stockfish/stockfish-android-arm64-universal app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          curl -fL -o app/src/main/assets/chess.min.js https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js
+          gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
+          
