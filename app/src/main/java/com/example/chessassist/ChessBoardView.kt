@@ -82,7 +82,7 @@ class ChessBoardView(context: Context) : View(context) {
         // Small coordinate labels help beginners orient the board.
         val labels = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF49392D.toInt()
-            textSize = cell * 0.17f
+            this.textSize = cell * 0.17f
         }
         for (c in 0..7) canvas.drawText(('a' + c).toString(), left + c * cell + cell * 0.05f, top + size - cell * 0.03f, labels)
         for (r in 0..7) canvas.drawText((8 - r).toString(), left + cell * 0.03f, top + r * cell + cell * 0.18f, labels)
