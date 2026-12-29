@@ -17,6 +17,9 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.*
 import androidx.core.app.NotificationCompat
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
@@ -26,6 +29,7 @@ class OverlayService : Service() {
     private lateinit var panel: WebView
     private lateinit var aParams: WindowManager.LayoutParams
     private lateinit var pParams: WindowManager.LayoutParams
+    private lateinit var assetLoader: WebViewAssetLoader
     private var mp: MediaProjection? = null
     private var vd: VirtualDisplay? = null
     private var ir: ImageReader? = null
@@ -47,6 +51,9 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -114,18 +121,29 @@ class OverlayService : Service() {
 
         arrows = WebView(this).apply {
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
+                    return assetLoader.shouldInterceptRequest(request.url)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                    return request.url.host != "appassets.androidplatform.net"
+                }
+
                 override fun onPageFinished(v: WebView?, u: String?) {
                     savedScript?.let { v?.evaluateJavascript(it, null) }
                 }
             }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccessFromFileURLs = true
-            settings.allowUniversalAccessFromFileURLs = true
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.safeBrowsingEnabled = true
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
-            loadUrl("file:///android_asset/arrows.html")
+            loadUrl("https://appassets.androidplatform.net/assets/arrows.html")
         }
         wm.addView(arrows, aParams)
     }
@@ -148,6 +166,14 @@ class OverlayService : Service() {
 
         panel = WebView(this).apply {
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
+                    return assetLoader.shouldInterceptRequest(request.url)
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                    return request.url.host != "appassets.androidplatform.net"
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (firstPanelLoad) {
@@ -162,12 +188,15 @@ class OverlayService : Service() {
             }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.allowFileAccessFromFileURLs = true
-            settings.allowUniversalAccessFromFileURLs = true
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.safeBrowsingEnabled = true
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
-            loadUrl("file:///android_asset/panel.html")
+            loadUrl("https://appassets.androidplatform.net/assets/panel.html")
         }
         wm.addView(panel, pParams)
     }
@@ -335,7 +364,9 @@ class OverlayService : Service() {
     }
 
     private fun finishCal(x: Int, y: Int, w: Int, hh: Int, vw: Int, vh: Int) {
-        if (w <= 50 || hh <= 50 || vw <= 0 || vh <= 0) return
+        if (w <= 50 || hh <= 50 || vw <= 0 || vh <= 0 || x < 0 || y < 0 ||
+            x + w > vw || y + hh > vh || vw > resources.displayMetrics.widthPixels + 2 ||
+            vh > resources.displayMetrics.heightPixels + 2) return
         aParams.flags = aParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         wm.updateViewLayout(arrows, aParams)
         val nx = x.toFloat() / vw
@@ -361,8 +392,10 @@ class OverlayService : Service() {
         @JavascriptInterface
         fun movePanel(dx: Int, dy: Int) {
             h.post {
-                pParams.x += dx
-                pParams.y += dy
+                val sw = resources.displayMetrics.widthPixels
+                val sh = resources.displayMetrics.heightPixels
+                pParams.x = (pParams.x + dx.coerceIn(-sw, sw)).coerceIn(0, maxOf(0, sw - pParams.width))
+                pParams.y = (pParams.y + dy.coerceIn(-sh, sh)).coerceIn(0, maxOf(0, sh - pParams.height))
                 wm.updateViewLayout(panel, pParams)
             }
         }
@@ -396,8 +429,16 @@ class OverlayService : Service() {
         fun sendArrows(json: String, flip: Boolean) {
             h.post {
                 if (!::arrows.isInitialized) return@post
-                val s = json.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
-                arrows.evaluateJavascript("setArrows('$s', $flip)", null)
+                if (json.length > 4096) return@post
+                val parsed = try { JSONArray(json) } catch (_: Exception) { return@post }
+                val safeMoves = JSONArray()
+                val movePattern = Regex("^[a-h][1-8][a-h][1-8][qrbn]?$")
+                for (i in 0 until minOf(parsed.length(), 3)) {
+                    val move = parsed.optString(i)
+                    if (movePattern.matches(move)) safeMoves.put(move)
+                }
+                val encoded = JSONObject.quote(safeMoves.toString())
+                arrows.evaluateJavascript("setArrows($encoded, $flip)", null)
             }
         }
 
@@ -423,8 +464,8 @@ class OverlayService : Service() {
         fun showToast(msg: String) {
             h.post {
                 if (!::arrows.isInitialized) return@post
-                val s = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
-                arrows.evaluateJavascript("showToast('$s')", null)
+                val safeMessage = msg.take(120)
+                arrows.evaluateJavascript("showToast(${JSONObject.quote(safeMessage)})", null)
             }
         }
 
@@ -452,6 +493,9 @@ class OverlayService : Service() {
         fun applyBoardRect(x: Float, y: Float, w: Float, hh: Float, flip: Boolean) {
             h.post {
                 if (!::arrows.isInitialized) return@post
+                if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !hh.isFinite() ||
+                    x < 0f || y < 0f || w <= 0f || hh <= 0f || w > 1f || hh > 1f ||
+                    x + w > 1f || y + hh > 1f) return@post
                 val script = String.format(
                     Locale.US,
                     "setBoardRect(%.5f,%.5f,%.5f,%.5f,%s)",
