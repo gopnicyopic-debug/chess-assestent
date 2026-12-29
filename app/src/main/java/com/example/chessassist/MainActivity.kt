@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,12 +22,24 @@ class MainActivity : Activity() {
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(60, 60, 60, 60)
+            setPadding(48, 48, 48, 48)
+        }
+        val title = TextView(this).apply {
+            text = "♟ Chess Assist"
+            textSize = 26f
+            setPadding(0, 0, 0, 18)
+        }
+        val training = Button(this).apply {
+            text = "♞ Шахматы с нуля — 100 уровней"
+            textSize = 16f
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, TrainingActivity::class.java))
+            }
         }
         val info = TextView(this).apply {
-            text = "1. Разрешите показ поверх окон.\n2. (Рекомендуется) Включите спец. возможности — тогда не потребуется окно захвата экрана.\n3. Нажмите «Запустить»."
+            text = "Чтобы пользоваться ассистентом:\n1. Разрешите показ поверх окон.\n2. Включите спец. возможности или разрешите захват экрана.\n3. Нажмите «Запустить»."
             textSize = 16f
-            setPadding(0, 0, 0, 40)
+            setPadding(0, 24, 0, 30)
         }
         val btnOverlay = Button(this).apply {
             text = "1. Разрешить поверх окон"
@@ -59,6 +72,8 @@ class MainActivity : Activity() {
                 }
             }
         }
+        layout.addView(title)
+        layout.addView(training, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         layout.addView(info)
         layout.addView(btnOverlay)
         layout.addView(btnA11y)
