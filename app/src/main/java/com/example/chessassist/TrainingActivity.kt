@@ -132,6 +132,14 @@ class TrainingActivity : Activity() {
             start()
         }
         addText("Привет! Я Коник. Будем учиться спокойно, шаг за шагом. Ошибаться можно — так мы и учимся.", 16f)
+        addText("Учебная доска: выбери свою фигуру, затем нажми на поле для хода. Белые ходят первыми.", 14f)
+        val board = ChessBoardView(this).apply {
+            onMove = { message -> Toast.makeText(this@TrainingActivity, message, Toast.LENGTH_SHORT).show() }
+        }
+        root.addView(board, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.density * 340).toInt()
+        ))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = unlocked - 1
