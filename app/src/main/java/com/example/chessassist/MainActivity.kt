@@ -104,6 +104,7 @@ class MainActivity : Activity() {
             }
         }
         style(btnTraining, "#30265F", "#5741A5")
+        layout.addView(btnTraining)
         layout.addView(info)
         layout.addView(btnOverlay)
         layout.addView(btnA11y)
