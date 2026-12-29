@@ -93,7 +93,6 @@ class MainActivity : Activity() {
             }
             if (Build.VERSION.SDK_INT >= 30 && isA11yEnabled()) {
                 startForegroundService(Intent(this, OverlayService::class.java))
-                finish()
             } else {
                 startActivityForResult(projectionManager.createScreenCaptureIntent(), REQUEST_CAPTURE)
             }
@@ -194,7 +193,6 @@ class MainActivity : Activity() {
                 putExtra("data", data)
             }
             startForegroundService(serviceIntent)
-            finish()
         }
     }
 
