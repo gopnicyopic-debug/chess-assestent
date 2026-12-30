@@ -125,6 +125,12 @@ class OverlayService : Service() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
+            // окно стрелок на весь экран: без отступа под строку состояния
+            aParams.flags = aParams.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                aParams.fitInsetsTypes = 0
+                aParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
             loadUrl("file:///android_asset/arrows.html")
         }
         wm.addView(arrows, aParams)
@@ -167,6 +173,8 @@ class OverlayService : Service() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             setBackgroundColor(0)
             addJavascriptInterface(Bridge(), "Android")
+            addJavascriptInterface(NativeEngine(this@OverlayService, this), "NativeEngine")
+            addJavascriptInterface(Music.Bridge(this@OverlayService), "Music")
             loadUrl("file:///android_asset/panel.html")
         }
         wm.addView(panel, pParams)
@@ -480,6 +488,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        Music.stop()
         super.onDestroy()
         destroyed = true
         h.removeCallbacksAndMessages(null)

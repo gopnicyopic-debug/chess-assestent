@@ -15,7 +15,11 @@ jobs:
       - name: Сборка APK
         run: |
           set -e
+          # Keep the current GitHub project files: the legacy ZIP is only a fallback.
+          mkdir -p /tmp/repo-app
+          cp -a app/. /tmp/repo-app/
           unzip -o chess-assist-project.zip
+          cp -a /tmp/repo-app/. app/
           curl -fL -o sf.tar.gz https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz
           mkdir -p sf app/src/main/jniLibs/arm64-v8a
           tar -xzf sf.tar.gz -C sf
@@ -26,4 +30,3 @@ jobs:
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
-          
