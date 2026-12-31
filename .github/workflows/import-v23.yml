@@ -1,0 +1,41 @@
+name: Import v23 source into branch
+on:
+  push:
+    branches:
+      - v23-assets-import
+permissions:
+  contents: write
+concurrency:
+  group: v23-source-import
+  cancel-in-progress: false
+jobs:
+  import-source:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout import branch
+        uses: actions/checkout@v4
+        with:
+          ref: v23-assets-import
+          fetch-depth: 0
+      - name: Extract v23 project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "chess-assist-project (2).zip"
+          mkdir -p /tmp/v23
+          unzip -q "chess-assist-project (2).zip" -d /tmp/v23
+          test -f /tmp/v23/app/src/main/java/com/example/chessassist/NativeEngine.kt
+          cp -a /tmp/v23/. .
+          rm -f "chess-assist-project (2).zip"
+      - name: Commit imported source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to import."
+            exit 0
+          fi
+          git commit -m "Import v23 Android source project"
+          git push origin HEAD:v23-assets-import
