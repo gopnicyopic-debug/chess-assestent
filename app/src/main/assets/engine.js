@@ -1,75 +1,76 @@
-// engine.js — обёртка Stockfish WASM (MultiPV=3, ELO 100..3200)
+// Local Stockfish bridge. No CDN, network fetch, or remote Worker fallback.
 window.ChessEngine = (function () {
-  const URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
-  let worker = null;
   let ready = false;
-  let pending = null;
+  let active = null;
+  let queued = null;
 
-  async function init() {
-    const base = URL.slice(0, URL.lastIndexOf('/') + 1);
-    const txt = await (await fetch(URL)).text();
-    const pre = `var Module={locateFile:function(f){return '${base}'+f;}};\n`;
-    worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
-    worker.onmessage = (e) => {
-      const d = typeof e.data === 'string' ? e.data : Array.isArray(e.data) ? e.data.join('\n') : '';
-      d.split('\n').forEach(onLine);
-    };
-    worker.postMessage('uci');
-    worker.postMessage('setoption name MultiPV value 3');
-    worker.postMessage('isready');
-    await new Promise((res) => {
-      const t = setInterval(() => { if (ready) { clearInterval(t); res(); } }, 50);
-    });
-  }
-
-  function onLine(line) {
-    if (line.includes('uciok') || line.includes('readyok')) { ready = true; return; }
-    if (!pending) return;
-    if (line.startsWith('info') && line.includes(' multipv ')) {
-      const mMulti = line.match(/ multipv (\d+)/);
-      const mScore = line.match(/score (cp|mate) (-?\d+)/);
-      const mPv = line.match(/ pv (.+)$/);
-      if (mMulti && mScore && mPv) {
-        const idx = parseInt(mMulti[1], 10);
-        const type = mScore[1];
-        let val = parseInt(mScore[2], 10);
-        const pv = mPv[1].trim().split(/\s+/);
-        pending.candidates[idx] = {
-          move: pv[0],
-          pv,
-          eval: type === 'cp' ? val / 100 : (val > 0 ? 99 : -99),
-          type,
-        };
+  function init() {
+    if (!window.NativeEngine) return Promise.reject(new Error('Встроенный Stockfish недоступен'));
+    return new Promise(function (resolve, reject) {
+      const timer = setTimeout(function () {
+        NativeEngine.stop();
+        reject(new Error('Stockfish UCI timeout'));
+      }, 20000);
+      window.onNativeLine = function (line) {
+        if (line === 'uciok') {
+          clearTimeout(timer);
+          ready = true;
+          NativeEngine.send('setoption name Threads value 2');
+          NativeEngine.send('setoption name Hash value 64');
+          NativeEngine.send('setoption name MultiPV value 3');
+          resolve(true);
+        }
+        if (active && line.indexOf('bestmove') === 0) finish(active);
+      };
+      if (!NativeEngine.start()) {
+        clearTimeout(timer);
+        reject(new Error('Не удалось запустить Stockfish'));
+        return;
       }
-    }
-    if (line.startsWith('bestmove') && pending) {
-      const cb = pending; pending = null; cb.resolve(cb.candidates);
-    }
-  }
-
-  function setElo(elo) {
-    elo = parseInt(elo, 10);
-    if (elo >= 1320) {
-      worker.postMessage('setoption name UCI_LimitStrength value true');
-      worker.postMessage(`setoption name UCI_Elo value ${Math.min(elo, 3190)}`);
-      worker.postMessage('setoption name Skill Level value 20');
-    } else {
-      worker.postMessage('setoption name UCI_LimitStrength value false');
-      worker.postMessage(`setoption name Skill Level value ${Math.max(1, Math.round(elo / 66))}`);
-    }
-  }
-
-  function analyze(fen, elo, depth = 15) {
-    return new Promise((res) => {
-      if (!ready) { res(null); return; }
-      setElo(elo);
-      pending = { resolve: res, candidates: {} };
-      worker.postMessage('position fen ' + fen);
-      const d = elo < 1320 ? Math.max(1, Math.round(elo / 200)) : depth;
-      worker.postMessage(`go depth ${d}`);
-      setTimeout(() => { if (pending) { pending = null; res(null); } }, 6000);
+      NativeEngine.send('uci');
     });
   }
 
-  return { init, analyze };
+  function finish(req) {
+    if (active !== req) return;
+    clearTimeout(req.timer);
+    active = null;
+    req.resolve(req.cancelled ? null : req.moves);
+    if (queued) {
+      const next = queued;
+      queued = null;
+      run(next);
+    }
+  }
+
+  function run(req) {
+    if (!ready) { req.resolve(null); return; }
+    active = req;
+    NativeEngine.send('position fen ' + req.fen);
+    NativeEngine.send('go depth ' + req.depth);
+    req.timer = setTimeout(function () {
+      if (active === req) NativeEngine.send('stop');
+      req.timer = setTimeout(function () { if (active === req) finish(req); }, 1500);
+    }, 20000);
+  }
+
+  function analyze(fen, elo, depth) {
+    return new Promise(function (resolve) {
+      if (!ready) { resolve(null); return; }
+      const req = { fen: fen, elo: elo, depth: Math.max(8, Math.min(30, depth || 20)), resolve: resolve, moves: [], cancelled: false };
+      if (active) {
+        if (queued) queued.resolve(null);
+        queued = req;
+        active.cancelled = true;
+        NativeEngine.send('stop');
+      } else run(req);
+    });
+  }
+
+  function stop() {
+    if (active) { active.cancelled = true; NativeEngine.send('stop'); }
+    if (queued) { queued.resolve(null); queued = null; }
+  }
+
+  return { init: init, analyze: analyze, stop: stop };
 })();
