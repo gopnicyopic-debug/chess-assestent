@@ -44,6 +44,7 @@ jobs:
     name: Stockfish 19 — 25 self-play games
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Download official Stockfish 19 Linux x86-64
         run: |
           set -euo pipefail
