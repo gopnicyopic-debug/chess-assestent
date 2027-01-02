@@ -726,6 +726,11 @@ function prepImage(img, W) {
   return { W: W, H: H, data: cx.getImageData(0, 0, W, H).data };
 }
 
+window.onCaptureProblem = function (message) {
+  status(message || 'Ошибка захвата экрана');
+  document.getElementById('frameState').textContent = 'Кадры не поступают';
+};
+
 window.onAutoFrame = function (b64, force) {
   if (!autoVisionChk.checked) return;
   if (!document.body.classList.contains('minimized')) return;
@@ -734,8 +739,12 @@ window.onAutoFrame = function (b64, force) {
   frameCount++;
   document.getElementById('frameState').textContent = 'Кадров: ' + frameCount;
   const img = new Image();
-  img.onload = function () { try { processAuto(img, force); } catch (e) { console.log(e); } visionBusy = false; };
-  img.onerror = function () { visionBusy = false; };
+  img.onload = function () {
+    try { processAuto(img, force); }
+    catch (e) { console.log(e); status('Ошибка распознавания: ' + (e && e.message ? e.message : e)); }
+    visionBusy = false;
+  };
+  img.onerror = function () { visionBusy = false; status('Не удалось декодировать снимок экрана'); };
   img.src = 'data:image/jpeg;base64,' + b64;
 };
 
@@ -832,7 +841,13 @@ function processAuto(img, force) {
     lastDetectTs = now;
     boardSeen = !!det;
     if (!det) {
-      if (++missed >= 3) leaveGame();
+      missed++;
+      if (missed >= 3) {
+        dropArrows('Кадры поступают, но шахматная доска не найдена. Нажмите «Авто доска» или настройте рамку вручную.');
+        if (inGame) leaveGame();
+      } else {
+        status('Ищу шахматную доску… кадр ' + frameCount);
+      }
       return;
     }
     missed = 0;
