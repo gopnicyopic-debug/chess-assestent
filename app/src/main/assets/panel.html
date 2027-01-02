@@ -843,8 +843,10 @@ function processAuto(img, force) {
     if (!det) {
       missed++;
       if (missed >= 3) {
+        inGame = false;
+        chessGame = null;
+        trackedBoardStr = '';
         dropArrows('Кадры поступают, но шахматная доска не найдена. Нажмите «Авто доска» или настройте рамку вручную.');
-        if (inGame) leaveGame();
       } else {
         status('Ищу шахматную доску… кадр ' + frameCount);
       }
