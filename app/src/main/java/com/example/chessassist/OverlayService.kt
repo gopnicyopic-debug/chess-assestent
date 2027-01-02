@@ -42,6 +42,8 @@ class OverlayService : Service() {
     private var mpCallback: MediaProjection.Callback? = null
     private var destroyed = false
     private var useA11y = false
+    private var a11yFailures = 0
+    private var captureProblemShown = false
     private val h = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -249,6 +251,8 @@ class OverlayService : Service() {
             }
             val svc = ChessAccessibilityService.instance
             if (svc == null) {
+                a11yFailures++
+                if (a11yFailures >= 5) reportCaptureProblem("Служба захвата экрана не подключилась. Откройте «Спец. возможности» и включите Chess Assist.")
                 scheduleA11yShot()
                 return@postDelayed
             }
@@ -258,8 +262,13 @@ class OverlayService : Service() {
             h.postDelayed({
                 svc.takeScreenshot { bmp ->
                     if (bmp != null && !destroyed) {
+                        a11yFailures = 0
+                        captureProblemShown = false
                         pushFrame(bmp, f)
                         bmp.recycle()
+                    } else if (!destroyed) {
+                        a11yFailures++
+                        if (a11yFailures >= 3) reportCaptureProblem("Android не отдаёт снимок экрана. Проверьте разрешение Chess Assist в специальных возможностях.")
                     }
                     h.post {
                         if (::arrows.isInitialized) arrows.visibility = View.VISIBLE
@@ -268,6 +277,13 @@ class OverlayService : Service() {
                 }
             }, 50)
         }, delay)
+    }
+
+    private fun reportCaptureProblem(message: String) {
+        if (captureProblemShown || !::panel.isInitialized) return
+        captureProblemShown = true
+        val safe = message.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
+        panel.post { if (::panel.isInitialized) panel.evaluateJavascript("onCaptureProblem('$safe')", null) }
     }
 
     private fun requestCleanFrame(force: Boolean) {
