@@ -14,3 +14,9 @@
 - Запуск нативного Stockfish 19 на реальном ARM64 устройстве.
 - Корректность ELO и MultiPV на позициях с разной сложностью.
 - Набор из 30 реальных PGN-партий для регрессионного тестирования.
+
+## Startup splash
+
+- Added `Splash.kt` and `assets/splash.html` from the supplied `splash.zip`.
+- `MainActivity.onCreate` now displays the animated splash once per process launch; it closes on touch or after 3.4 seconds.
+- The older `panel.html` and `vision.js` copies inside `splash.zip` were not imported because the branch already contains newer versions; replacing them would risk reverting existing scanning diagnostics and engine changes.
