@@ -1,0 +1,81 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="chess.min.js"></script><style>
+body{margin:0;padding:10px;background:#141a2e;color:#eef;font:17px/1.45 system-ui}
+button{font:600 16px system-ui;color:#fff;border:0;border-radius:99px;padding:10px 16px;margin:3px;background:linear-gradient(135deg,#3b8fe6,#7b4ff0);transition:transform .15s}button:active{transform:scale(.92)}
+#b{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));max-width:420px;margin:8px auto}#b div{aspect-ratio:1;min-width:0;line-height:1;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:min(9vw,40px)}
+.l{background:#f0d9b5}.d{background:#b58863}.sel{box-shadow:inset 0 0 0 4px #3b8fe6}.star{box-shadow:inset 0 0 0 4px gold}.w{color:#fff;text-shadow:0 0 3px #000,0 0 2px #000}.k{color:#111}
+#top{display:flex;gap:8px;align-items:center}#say{background:#27304f;border-radius:16px;padding:10px;flex:1}
+#h{width:104px;overflow:visible;cursor:pointer}#h *{transform-box:fill-box}
+.all{transform-origin:50% 100%;animation:breathe 2.4s ease-in-out infinite}@keyframes breathe{50%{transform:translateY(-3px) scale(1.02,.98)}}
+.head{transform-origin:70% 100%;animation:nod 3.6s ease-in-out infinite}@keyframes nod{50%{transform:rotate(-5deg)}}
+.tail{transform-origin:100% 0;animation:swish 1.6s ease-in-out infinite alternate}@keyframes swish{to{transform:rotate(22deg)}}
+.ear{transform-origin:50% 100%;animation:ear 4s infinite}@keyframes ear{6%{transform:rotate(-18deg)}12%{transform:none}}
+.mane{animation:mane 2s ease-in-out infinite alternate}@keyframes mane{to{transform:skewY(5deg)}}
+.eye{transform-origin:50% 50%;animation:blink 3.2s infinite}@keyframes blink{95%{transform:scaleY(.08)}}.joy{display:none}
+.yay .eye{display:none}.yay .joy{display:inline}
+.yay .all{animation:dance .9s cubic-bezier(.3,.7,.3,1) 3}@keyframes dance{20%{transform:scale(1.1,.85)}45%{transform:translateY(-34px) rotate(-14deg)}70%{transform:translateY(-18px) rotate(14deg) scaleX(-1)}}
+.yay .leg{transform-origin:50% 0;animation:kick .3s ease-in-out infinite alternate}.yay .leg.b{animation-delay:.15s}@keyframes kick{from{transform:rotate(-25deg)}to{transform:rotate(25deg)}}
+.no .head{animation:shake .35s 3}@keyframes shake{30%{transform:rotate(12deg)}70%{transform:rotate(-12deg)}}
+.fx{position:fixed;pointer-events:none;font-size:22px;z-index:9}
+details{background:#27304f;border-radius:14px;padding:10px;margin:6px 0}summary{font-weight:700}
+</style></head><body>
+<div id="top"><svg id="h" viewBox="0 0 120 130" onclick="party()">
+<g class="all"><path class="tail" d="M28 82C2 78 4 108 14 118 14 100 22 96 34 94Z" fill="#7b4ff0"/>
+<g fill="#a86d38"><rect class="leg a" x="38" y="96" width="10" height="28" rx="5"/><rect class="leg b" x="52" y="98" width="10" height="28" rx="5"/><rect class="leg a" x="70" y="98" width="10" height="28" rx="5"/><rect class="leg b" x="83" y="95" width="10" height="28" rx="5"/></g>
+<ellipse cx="64" cy="90" rx="35" ry="21" fill="#c98a4b"/>
+<g class="head"><path d="M70 92C62 66 66 52 74 44L52 54C42 56 40 44 48 39L72 20 74 4 86 17C108 22 110 62 96 92Z" fill="#d69a5a" stroke="#6b421c" stroke-width="2.5"/>
+<path class="mane" d="M86 16C116 22 116 68 100 90 100 58 94 34 82 28Z" fill="#7b4ff0"/><path class="ear" d="M74 20 74 4 85 17Z" fill="#e9b27a"/>
+<g class="eye"><ellipse cx="78" cy="34" rx="7" ry="8" fill="#fff"/><circle cx="76" cy="35" r="4.5" fill="#152044"/><circle cx="78" cy="32" r="1.7" fill="#fff"/></g>
+<path class="joy" d="M71 36q7-10 14 0" fill="none" stroke="#152044" stroke-width="3" stroke-linecap="round"/><circle cx="70" cy="47" r="5" fill="#ff8fa3" opacity=".6"/><circle cx="50" cy="46" r="2.5" fill="#6b421c"/></g></g></svg><div id="say"></div></div>
+<div><button onclick="go(n-1)">←</button><button onclick="go(n)">Заново</button><button onclick="go(n+1)">→</button><button onclick="book.hidden=!book.hidden">📖 Учебник</button></div>
+<div id="book" hidden></div><div id="b"></div>
+<script>
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟\uFE0E'},V={p:1,n:3,b:3,r:5,q:9,k:10},NAME={r:'Ладья',b:'Слон',q:'Ферзь',n:'Конь',k:'Король',p:'Пешка'};
+const BOOK=[['Доска','64 клетки. Справа внизу — светлая. Белые ходят первыми.'],['Фигуры','Ладья ходит прямо, слон по диагонали, ферзь и так и так. Конь прыгает буквой «Г». Король — на одну клетку. Пешка идёт вперёд, а бьёт наискосок.'],['Особые ходы','Рокировка: король на две клетки к ладье, ладья перепрыгивает. Пешка на последней горизонтали превращается. Взятие на проходе — сразу после двойного хода чужой пешки.'],['Шах, мат, пат','Шах — нападение на короля. Мат — от шаха не спастись. Пат — ходов нет, шаха нет: ничья.'],['Ценность','Пешка 1, конь и слон 3, ладья 5, ферзь 9.'],['Дебют','Занимайте центр, выводите коней и слонов, делайте рокировку.'],['Вилка','Одна фигура нападает сразу на две. Особенно хорош конь.'],['Связка и сквозной удар','Связка: фигура не может уйти, не открыв более ценную. Сквозной удар: ценная уходит, и бьётся та, что за ней.'],['Гамбиты','Жертва пешки ради быстрой атаки. Королевский: e4 e5 f4. Ферзевый: d4 d5 c4. Эванса: e4 e5 Кf3 Кc6 Сc4 Сc5 b4.']];
+book.innerHTML=BOOK.map(c=>'<details><summary>'+c[0]+'</summary>'+c[1]+'</details>').join('');
+let n=1,g,sel,star,type,piece,seed,steps,done;
+const rnd=k=>(seed=seed*16807%2147483647)%k;
+const sq=i=>'abcdefgh'[i%8]+(8-(i>>3));
+function place(list){const c=new Chess();c.clear();for(const p of list){let s,t=0;do{s=sq(rnd(64))}while((c.get(s)||(p[1]==='p'&&/[18]/.test(s)))&&++t<99);c.put({type:p[1],color:p[0]},s)}return c.fen().split(' ')[0]+' w - - 0 1'}
+const load=f=>new Chess(f);
+const swap=(f,t)=>f.replace(/ [wb] .*/,' '+t+' - - 0 1');
+const hit=(c,to)=>c.moves({verbose:true}).some(m=>m.to===to);
+function good(f,m){const c=load(f);if(!c.move(m))return false;
+ if(type==='mate')return c.in_checkmate();
+ const safe=!hit(c,m.to);
+ if(type==='take')return !!m.captured&&m.captured!=='p'&&safe;
+ if(type==='check')return c.in_check()&&safe;
+ const w=load(swap(c.fen(),'w'));return safe&&w.moves({verbose:true,square:m.to}).filter(x=>x.captured&&V[x.captured]>=3).length>=2}
+const solve=f=>load(f).moves({verbose:true}).filter(m=>good(f,m));
+function make(){seed=n*7919+13;sel=star=null;done=false;
+ type=n<=20?'walk':n<=40?'take':n<=55?'check':n<=75?'fork':'mate';
+ for(let t=0;t<4000;t++){
+  if(type==='walk'){piece='rbqnk'[(n-1)%5];steps=n>10?2:1;
+   const f=place(piece==='k'?[['w','k'],['b','k']]:[['w','k'],['b','k'],['w',piece]]);g=load(f);
+   const from=g.SQUARES.find(s=>{const p=g.get(s);return p&&p.color==='w'&&p.type===piece});
+   let a=g.moves({verbose:true,square:from});if(!a.length)continue;let m=a[rnd(a.length)];
+   if(steps===2){const h=load(swap((g.move(m),g.fen()),'w'));const two=h.moves({verbose:true,square:m.to}).filter(x=>x.to!==from&&!a.some(y=>y.to===x.to));g=load(f);if(!two.length)continue;m=two[rnd(two.length)]}
+   star=m.to;return}
+  const extra=type==='mate'?[['w','q'],['w','r'],['b','p'],['b','p']].slice(0,n>88?4:2):[['w',(type==='fork'?'nnqrb':'qrbn')[rnd(type==='fork'?5:4)]],['b','r'],['b','nbq'[rnd(3)]],['b','p'],['w','p']];
+  const f=place([['w','k'],['b','k'],...extra]);
+  if(load(f).in_check()||load(swap(f,'b')).in_check())continue;
+  if(solve(f).length){g=load(f);return}}
+ g=load('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');type='mate'}
+function say(t,a){document.getElementById('say').innerHTML='<b>Цокот · уровень '+n+'/100</b><br>'+t;h.setAttribute('class','');void h.offsetWidth;if(a)h.setAttribute('class',a)}
+function task(){return type==='walk'?NAME[piece]+': доведи до жёлтой клетки'+(steps>1?' за 2 хода':''):{take:'Забери фигуру так, чтобы тебя не побили',check:'Объяви безопасный шах',fork:'Сделай вилку: напади на две фигуры',mate:'Поставь мат в один ход'}[type]}
+function draw(){b.innerHTML='';const moves=sel?g.moves({verbose:true,square:sel}).map(m=>m.to):[];
+ for(let i=0;i<64;i++){const s=sq(i),p=g.get(s),d=document.createElement('div');d.className=((i+(i>>3))%2?'d':'l')+(s===sel?' sel':'')+(s===star?' star':'');
+  d.innerHTML=p?'<span class="'+(p.color==='w'?'w':'k')+'">'+G[p.type]+'</span>':moves.includes(s)?'•':s===star?'⭐':'';d.onclick=()=>tap(s);b.appendChild(d)}}
+function tap(s){if(done)return;const p=g.get(s);if(p&&p.color==='w'){sel=s;return draw()}if(!sel)return;
+ const f=g.fen(),m=g.moves({verbose:true,square:sel}).find(x=>x.to===s);if(!m)return;m.promotion='q';
+ if(type==='walk'){g.move(m);sel=null;if(s===star)return win();if(--steps<1){draw();return say('Почти! Нажми «Заново».','no')}g=load(swap(g.fen(),'w'));sel=null;draw();return say('Хорошо, ещё ход!')}
+ if(!good(f,m))return say('Не то. '+task()+'.','no');g.move(m);win()}
+function party(){h.setAttribute('class','');void h.getBoundingClientRect();h.setAttribute('class','yay');
+ const r=h.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ for(let i=0;i<60;i++){const e=document.createElement('span');e.className='fx';e.textContent=['★','✦','♥','●','♪'][i%5];e.style.color='hsl('+i*47%360+',95%,65%)';e.style.left=cx+'px';e.style.top=cy+'px';document.body.appendChild(e);
+  const a=Math.random()*6.28,d=60+Math.random()*190;
+  e.animate([{transform:'translate(0,0) scale(.3)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d-60}px) scale(1.3) rotate(200deg)`,opacity:1,offset:.6},{transform:`translate(${Math.cos(a)*d*1.2}px,${Math.sin(a)*d+90}px) rotate(400deg)`,opacity:0}],{duration:1100+Math.random()*900,easing:'cubic-bezier(.2,.7,.4,1)'}).onfinish=()=>e.remove()}}
+function win(){done=true;sel=null;draw();localStorage.setItem('lrn',Math.min(100,n+1));say(n===100?'Ты прошёл всё! Горжусь тобой!':'И-го-го! Правильно! Жми →','yay');party()}
+function go(x){n=Math.max(1,Math.min(100,x));book.hidden=true;make();draw();say(task())}
+go(+localStorage.getItem('lrn')||1);
+</script></body></html>

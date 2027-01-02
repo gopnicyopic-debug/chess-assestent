@@ -1,5 +1,13 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -7,23 +15,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
-      - uses: gradle/actions/setup-gradle@v3
+          java-version: "17"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.2'
-      - name: Сборка APK
+          gradle-version: "8.2"
+      - name: Download pinned Stockfish 19 for Android ARM64
+        shell: bash
         run: |
-          set -e
-          unzip -o chess-assist-project.zip
-          curl -fL -o sf.tar.gz https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o sf19.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz
           mkdir -p sf app/src/main/jniLibs/arm64-v8a
-          tar -xzf sf.tar.gz -C sf
-          cp sf/stockfish/stockfish-android-arm64-universal app/src/main/jniLibs/arm64-v8a/libstockfish.so
-          curl -fL -o app/src/main/assets/chess.min.js https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js
-          gradle assembleDebug
+          tar -xzf sf19.tar.gz -C sf
+          BIN="$(find sf -type f -name stockfish-android-arm64-universal -print -quit)"
+          test -n "$BIN"
+          install -m 755 "$BIN" app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          test -x app/src/main/jniLibs/arm64-v8a/libstockfish.so
+      - name: Download chess.js
+        run: curl -fL --retry 3 -o app/src/main/assets/chess.min.js https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js
+      - name: Build debug APK
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: app-debug
+          name: chess-assistant-v23-debug
           path: app/build/outputs/apk/debug/*.apk
-          
+
+  selfplay-25:
+    name: Stockfish 19 — 25 self-play games
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official Stockfish 19 Linux x86-64
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o sf19-linux.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+          mkdir -p sf19-linux
+          tar -xzf sf19-linux.tar.gz -C sf19-linux
+          BIN="$(find sf19-linux -type f -name 'stockfish*' -perm -u+x | head -n 1)"
+          test -n "$BIN"
+          echo "STOCKFISH_BIN=$PWD/$BIN" >> "$GITHUB_ENV"
+          "$BIN" <<< $'uci\nisready\nquit' | grep -q 'uciok'
+      - name: Install chess test dependency
+        run: python -m pip install --disable-pip-version-check python-chess==1.999
+      - name: Run 25 legal Stockfish 19 games
+        run: python scripts/selfplay_25.py

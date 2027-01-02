@@ -29,7 +29,21 @@ try {
   flip = localStorage.getItem('flip_v3') === '1';
 } catch (e) {}
 
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; draw(); }
+let vw = 0, vh = 0;
+function fullW() { return Math.max(window.innerWidth, window.screen.width || 0); }
+function fullH() { return Math.max(window.innerHeight, window.screen.height || 0); }
+// окно стрелок начинается под строкой состояния: поднимаем рисунок на её высоту
+function autoShift() {
+  return -Math.min(Math.max(0, fullH() - window.innerHeight), fullW() * 75 / 1080);
+}
+function shiftY() { return autoShift() + (+localStorage.getItem('arrowDy2') || 0); }
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  vw = window.innerWidth; vh = window.innerHeight;
+  canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
 window.addEventListener('resize', resize);
 resize();
 
@@ -55,7 +69,7 @@ function roundRect(x, y, w, h, r) {
 }
 
 function drawBanner(text) {
-  const w = canvas.width;
+  const w = vw;
   ctx.save();
   ctx.fillStyle = 'rgba(0,0,0,0.78)';
   roundRect(12, 42, w - 24, 54, 14);
@@ -69,13 +83,19 @@ function drawBanner(text) {
 }
 
 function drawToast(text) {
+  const move = /^([♙♘♗♖♕♔]|O-O)/.test(text);
   ctx.save();
   ctx.font = 'bold 16px sans-serif';
   const metrics = ctx.measureText(text);
-  const tw = Math.min(canvas.width - 32, metrics.width + 40);
+  const tw = Math.min(vw - 32, metrics.width + (move ? 64 : 40));
   const th = 46;
-  const tx = (canvas.width - tw) / 2;
-  const ty = canvas.height - 170;
+  const tx = (vw - tw) / 2;
+  // над доской, чтобы не закрывать фигуры
+  let ty = vh - 170;
+  if (boardRect) {
+    const top = boardRect.y * fullH() + shiftY(), bottom = top + boardRect.h * fullH();
+    ty = top > 100 ? top - th - 12 : Math.min(vh - th - 8, bottom + 12);
+  }
   ctx.fillStyle = 'rgba(22,26,38,0.92)';
   roundRect(tx, ty, tw, th, 16);
   ctx.fill();
@@ -85,83 +105,80 @@ function drawToast(text) {
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, canvas.width / 2, ty + th / 2 + 1);
+  ctx.fillText(text, vw / 2 + (move ? 9 : 0), ty + th / 2 + 1);
+  if (move) {
+    ctx.beginPath();
+    ctx.arc(tx + 19, ty + th / 2, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#2f8ae8';
+    ctx.fill();
+  }
   ctx.restore();
 }
 
-function drawSleekArrow(x1, y1, x2, y2, lw, primary) {
-  const ang = Math.atan2(y2 - y1, x2 - x1);
-  const dist = Math.hypot(x2 - x1, y2 - y1);
-  const headLen = Math.max(lw * 2.2, Math.min(dist * 0.35, lw * 3.0));
-  const headWid = lw * 1.4;
-
-  const shaftEndX = x2 - Math.cos(ang) * headLen * 0.78;
-  const shaftEndY = y2 - Math.sin(ang) * headLen * 0.78;
-
-  let c0 = '#33c3ff', c1 = '#1e78ff', c2 = '#4B00E0';
-  if (!primary) {
-    c0 = 'rgba(64,196,255,0.72)';
-    c1 = 'rgba(40,130,255,0.72)';
-    c2 = 'rgba(120,70,255,0.72)';
+const COLORS = ['#3b8fe6', '#22b357', '#f59e0b'];
+// cell — сторона клетки; одна сплошная фигура, чтобы полупрозрачность не накладывалась
+function drawArrow(from, to, cell, rank) {
+  const x1 = from[0], y1 = from[1], x2 = to[0], y2 = to[1];
+  const k = rank === 0 ? 1 : 0.7;
+  const half = cell * 0.085 * k, headHalf = cell * 0.23 * k, headLen = cell * 0.33 * k;
+  const adx = Math.abs(x2 - x1), ady = Math.abs(y2 - y1);
+  const pts = [[x1, y1]];
+  // ход коня — буквой «Г», сначала длинная сторона
+  if (adx > 1 && ady > 1 && (Math.abs(adx / ady - 2) < 0.15 || Math.abs(ady / adx - 2) < 0.15)) {
+    pts.push(adx > ady ? [x2, y1] : [x1, y2]);
   }
-
-  const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-  grad.addColorStop(0, c0);
-  grad.addColorStop(0.55, c1);
-  grad.addColorStop(1, c2);
-
+  const prev = pts[pts.length - 1];
+  const len = Math.hypot(x2 - prev[0], y2 - prev[1]) || 1;
+  const ux = (x2 - prev[0]) / len, uy = (y2 - prev[1]) / len;
+  pts.push([x2 - ux * (headLen - cell * 0.04), y2 - uy * (headLen - cell * 0.04)]);
+  // контур: левая сторона ствола, наконечник, правая сторона
+  function side(sign) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      let nx = 0, ny = 0;
+      [[i - 1, i], [i, i + 1]].forEach(function (s) {
+        if (s[0] < 0 || s[1] >= pts.length) return;
+        const dx = pts[s[1]][0] - pts[s[0]][0], dy = pts[s[1]][1] - pts[s[0]][1], l = Math.hypot(dx, dy) || 1;
+        nx += -dy / l; ny += dx / l;
+      });
+      out.push([pts[i][0] + sign * nx * half, pts[i][1] + sign * ny * half]);
+    }
+    return out;
+  }
+  const left = side(1), right = side(-1).reverse();
+  const base = pts[pts.length - 1];
+  const tip = [base[0] + ux * headLen, base[1] + uy * headLen];
   ctx.save();
-  ctx.lineCap = 'round';
+  ctx.beginPath();
+  left.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+  ctx.lineTo(base[0] - uy * headHalf, base[1] + ux * headHalf);
+  ctx.lineTo(tip[0], tip[1]);
+  ctx.lineTo(base[0] + uy * headHalf, base[1] - ux * headHalf);
+  right.forEach(function (p) { ctx.lineTo(p[0], p[1]); });
+  const a = Math.atan2(pts[1][1] - y1, pts[1][0] - x1);
+  ctx.arc(x1, y1, half, a - Math.PI / 2, a + Math.PI / 2, true);
+  ctx.closePath();
   ctx.lineJoin = 'round';
-
-  ctx.strokeStyle = 'rgba(0,0,0,0.32)';
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  ctx.lineWidth = lw + 4;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(shaftEndX, shaftEndY);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(x2 + Math.cos(ang) * 2, y2 + Math.sin(ang) * 2);
-  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 3, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 3);
-  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 3, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 3);
-  ctx.closePath();
+  ctx.globalAlpha = rank === 0 ? 0.88 : 0.7;
+  ctx.fillStyle = COLORS[rank];
   ctx.fill();
-
-  if (primary) {
-    ctx.fillStyle = 'rgba(45,40,36,0.42)';
-    ctx.beginPath();
-    ctx.arc(x1, y1, lw * 1.0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x1, y1, lw * 1.0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(70,170,255,0.55)';
-    ctx.beginPath();
-    ctx.arc(x1, y1, lw * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = lw;
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(shaftEndX, shaftEndY);
+  ctx.lineWidth = Math.max(1.5, cell * 0.025);
+  ctx.strokeStyle = 'rgba(25,40,60,0.8)';
   ctx.stroke();
+  ctx.restore();
+}
 
-  ctx.fillStyle = grad;
+function drawBadge(p, lw, rank) {
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(x2, y2);
-  ctx.lineTo(shaftEndX + headWid * Math.sin(ang) - Math.cos(ang) * 2, shaftEndY - headWid * Math.cos(ang) - Math.sin(ang) * 2);
-  ctx.lineTo(shaftEndX - headWid * Math.sin(ang) - Math.cos(ang) * 2, shaftEndY + headWid * Math.cos(ang) - Math.sin(ang) * 2);
-  ctx.closePath();
+  ctx.arc(p[0], p[1], lw * 1.1, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS[rank];
   ctx.fill();
-
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold ' + Math.round(lw * 1.5) + 'px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(rank + 1), p[0], p[1]);
   ctx.restore();
 }
 
@@ -174,7 +191,7 @@ function sqCenter(sq, bx, by, bw, bh) {
 }
 
 function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, vw, vh);
 
   if (calibrating) {
     drawBanner(calibRect ? 'Отпусти палец, чтобы сохранить' : 'Обведи доску пальцем 8×8');
@@ -190,19 +207,22 @@ function draw() {
   }
 
   if (boardRect && arrows && arrows.length) {
-    const bx = boardRect.x * canvas.width;
-    const by = boardRect.y * canvas.height;
-    const bw = boardRect.w * canvas.width;
-    const bh = boardRect.h * canvas.height;
-    const baseLw = Math.max(8, Math.min(bw, bh) / 34);
+    const bx = boardRect.x * fullW();
+    const by = boardRect.y * fullH() + shiftY();
+    const bw = boardRect.w * fullW();
+    const bh = boardRect.h * fullH();
+    const baseLw = Math.max(5, Math.min(bw, bh) / 40);
 
     for (let i = Math.min(2, arrows.length - 1); i >= 0; i--) {
       const mv = arrows[i];
       if (!mv || mv.length < 4) continue;
       const p1 = sqCenter(mv.slice(0, 2), bx, by, bw, bh);
       const p2 = sqCenter(mv.slice(2, 4), bx, by, bw, bh);
-      const primary = i === 0;
-      drawSleekArrow(p1[0], p1[1], p2[0], p2[1], primary ? baseLw : baseLw * 0.64, primary);
+      drawArrow(p1, p2, bw / 8, i);
+    }
+    for (let i = arrows.length > 1 ? Math.min(2, arrows.length - 1) : -1; i >= 0; i--) {
+      const mv = arrows[i];
+      if (mv && mv.length >= 4) drawBadge(sqCenter(mv.slice(0, 2), bx, by, bw, bh), baseLw, i);
     }
   }
 
@@ -250,9 +270,9 @@ document.addEventListener('touchend', function (e) {
     calibrating = false;
     canvas.style.pointerEvents = 'none';
     Android.finishCalibration(
-      Math.round(calibRect.x), Math.round(calibRect.y),
+      Math.round(calibRect.x), Math.round(calibRect.y - autoShift()),
       Math.round(calibRect.w), Math.round(calibRect.h),
-      window.innerWidth, window.innerHeight
+      fullW(), fullH()
     );
     showToast('Доска откалибрована');
   } else {

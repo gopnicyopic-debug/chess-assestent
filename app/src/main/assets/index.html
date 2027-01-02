@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="chess.min.js"></script>
 <style>
   body { margin: 0; padding: 0; background: transparent; overflow: hidden; font-family: sans-serif; }
   canvas { touch-action: none; }
@@ -366,47 +366,50 @@ window.receiveFrame = function () {
   document.getElementById('frameStatus').textContent = 'Кадров: ' + frameCount;
 };
 
-/* ---------- движок Stockfish ---------- */
+/* ---------- локальный Stockfish 19 ---------- */
 let engine = null;
 let engineReady = false;
 let pending = null;
 
-const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
-
 async function initEngine() {
   const st = document.getElementById('engineStatus');
-  try {
-    const base = ENGINE_URL.slice(0, ENGINE_URL.lastIndexOf('/') + 1);
-    const txt = await (await fetch(ENGINE_URL)).text();
-    const pre = "var Module={locateFile:function(f){return '" + base + "'+f;}};\n";
-
-    const worker = new Worker(URL.createObjectURL(new Blob([pre + txt], { type: 'application/javascript' })));
-
-    worker.onmessage = function (e) {
-      const d = typeof e.data === 'string' ? e.data : (Array.isArray(e.data) ? e.data.join('\n') : '');
-      d.split('\n').forEach(onEngineLine);
-    };
-
-    engine = worker;
-    worker.postMessage('uci');
-    worker.postMessage('setoption name MultiPV value 3');
-    worker.postMessage('isready');
-
-    await new Promise(function (res) {
-      const t = setInterval(function () {
-        if (engineReady) { clearInterval(t); res(); }
+  const waitFor = function (predicate, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      const started = Date.now();
+      const timer = setInterval(function () {
+        if (predicate()) { clearInterval(timer); resolve(); }
+        else if (Date.now() - started > timeoutMs) { clearInterval(timer); reject(new Error('UCI timeout')); }
       }, 50);
-      setTimeout(function () { clearInterval(t); res(); }, 12000);
     });
-
-    if (engineReady) {
-      st.textContent = 'Движок готов';
-      st.style.color = '#00e676';
-    } else {
-      st.textContent = 'Движок не загрузился (нужен интернет)';
-    }
-  } catch (e) {
-    st.textContent = 'Ошибка загрузки движка';
+  };
+  try {
+    if (!window.NativeEngine) throw new Error('Встроенный Stockfish недоступен');
+    let uciOk = false;
+    let readyOk = false;
+    window.onNativeLine = function (line) {
+      line = String(line);
+      if (line === 'uciok') uciOk = true;
+      if (line === 'readyok') readyOk = true;
+      onEngineLine(line);
+    };
+    if (!NativeEngine.start()) throw new Error('Не удалось запустить локальный Stockfish');
+    engine = {
+      postMessage: function (command) { NativeEngine.send(command); },
+      terminate: function () { NativeEngine.stop(); }
+    };
+    engine.postMessage('uci');
+    await waitFor(function () { return uciOk; }, 20000);
+    engine.postMessage('setoption name Threads value 2');
+    engine.postMessage('setoption name Hash value 64');
+    engine.postMessage('setoption name MultiPV value 3');
+    engine.postMessage('isready');
+    await waitFor(function () { return readyOk; }, 10000);
+    st.textContent = 'Stockfish 19 готов (локально)';
+    st.style.color = '#00e676';
+  } catch (error) {
+    engineReady = false;
+    st.textContent = 'Локальный Stockfish 19 не запустился';
+    st.style.color = '#ff5252';
   }
 }
 
